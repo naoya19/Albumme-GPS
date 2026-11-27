@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>Albumme GPS</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Leaflet CSS (Optional online map tiles; app works offline without it) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- =====================================================================
+         SCREEN A: หน้าอัลบั้มของฉัน (หน้าแรก)
+         ===================================================================== -->
+    <section id="screen-home" class="screen active" aria-label="อัลบั้มของฉัน">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand-mark" aria-hidden="true">
+            <!-- Replace with your Albumme GPS logo SVG/IMG -->
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          </div>
+          <div>
+            <h1 class="topbar-title">Albumme GPS</h1>
+            <p class="topbar-subtitle">อัลบั้มของฉัน (ออฟไลน์ในเครื่อง)</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="icon-btn" onclick="navigateTo('screen-search')" title="ค้นหารูปข้ามอัลบั้ม" aria-label="ค้นหารูปข้ามอัลบั้ม">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </button>
+          <button class="icon-btn" onclick="navigateTo('screen-backup')" title="สำรองและกู้คืนข้อมูล" aria-label="สำรองและกู้คืนข้อมูล">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          </button>
+          <button class="icon-btn" onclick="navigateTo('screen-trash')" title="ถังขยะ" aria-label="ถังขยะ">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            <span id="trash-badge" class="badge-dot" style="display:none;">0</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="scroll-area">
+        <div class="search-box">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="album-search-input" type="search" class="search-input" placeholder="ค้นหาชื่ออัลบั้ม..." oninput="renderHome()" />
+        </div>
+
+        <div id="album-list-container" class="album-list"></div>
+        <div id="home-empty-state" class="empty-state" style="display:none;">
+          <div class="empty-icon">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          </div>
+          <h3 style="margin:0 0 6px 0; color:var(--text-primary);">ยังไม่มีอัลบั้ม</h3>
+          <p style="margin:0; font-size:0.88rem;">กดปุ่ม "สร้างอัลบั้มใหม่" ด้านล่างเพื่อเริ่มต้นจัดเก็บรูปพร้อมพิกัด GPS</p>
+        </div>
+      </main>
+
+      <!-- Thumb-zone Bottom Bar -->
+      <div class="bottom-dock">
+        <button class="btn btn-primary" style="width:100%;" onclick="openCreateAlbumModal(null)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          สร้างอัลบั้มใหม่
+        </button>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SCREEN B: หน้าในอัลบั้ม
+         ===================================================================== -->
+    <section id="screen-album" class="screen" aria-label="รายละเอียดอัลบั้ม">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" onclick="goBackFromAlbum()" aria-label="ย้อนกลับ">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <div style="min-width:0;">
+            <h2 id="album-view-title" class="topbar-title">ชื่ออัลบั้ม</h2>
+            <p id="album-view-subtitle" class="topbar-subtitle">0 รูป</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-toggle-select" class="btn btn-secondary btn-sm" onclick="toggleMultiSelect()">เลือก</button>
+        </div>
+      </header>
+
+      <main class="scroll-area" id="album-scroll-area">
+        <!-- Quick Overview & Share Bar -->
+        <div class="album-quick-strip">
+          <button class="btn btn-outline-primary btn-sm" onclick="openAlbumMap()">
+            🗺️ แผนที่ภาพรวม
+          </button>
+          <button class="btn btn-secondary btn-sm" onclick="shareEntireAlbum()">
+            📤 แชร์ทั้งอัลบั้ม
+          </button>
+        </div>
+
+        <!-- Sub-albums (Max 1 level) -->
+        <div id="subalbums-wrapper">
+          <div class="section-label">
+            <span>อัลบั้มย่อย</span>
+            <span id="subalbum-count-label" class="tabular-nums">0</span>
+          </div>
+          <div id="subalbum-grid" class="subalbum-grid"></div>
+        </div>
+
+        <!-- Photos grouped by Buddhist Era Date -->
+        <div class="section-label">
+          <span>รูปภาพในอัลบั้มนี้</span>
+          <span id="album-photo-count-label" class="tabular-nums">0 รูป</span>
+        </div>
+        <div id="album-photos-grouped"></div>
+
+        <div id="album-empty-state" class="empty-state" style="display:none;">
+          <div class="empty-icon">📷</div>
+          <h3 style="margin:0 0 6px 0; color:var(--text-primary);">ยังไม่มีรูปภาพในอัลบั้มนี้</h3>
+          <p style="margin:0; font-size:0.86rem;">ถ่ายรูปหน้างานหรือเพิ่มรูปจากคลังภาพได้ทันที</p>
+        </div>
+      </main>
+
+      <!-- Normal Mode: Floating Thumb-Zone Actions -->
+      <div id="album-fab-dock" class="fab-dock">
+        <button id="btn-new-subalbum" class="fab-pill" onclick="openCreateAlbumModal(state.currentAlbumId)">
+          📁+ อัลบั้มย่อย
+        </button>
+        <button class="fab-pill" onclick="triggerImportGallery()">
+          🖼️+ เพิ่มรูป
+        </button>
+        <button class="fab-pill primary" onclick="triggerTakePhoto()">
+          📷 ถ่ายรูป
+        </button>
+      </div>
+
+      <!-- Multi-Select Mode: Bottom Action Bar -->
+      <div id="album-select-dock" class="bottom-dock" style="display:none; justify-content:space-between;">
+        <button class="btn btn-secondary btn-sm" onclick="selectAllInAlbum()">เลือกทั้งหมด</button>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-danger-soft btn-sm" onclick="moveSelectedToTrash()">🗑️ ลบ</button>
+          <button class="btn btn-secondary btn-sm" onclick="openMoveModal()">📂 ย้าย</button>
+          <button class="btn btn-primary btn-sm" id="btn-share-selected" onclick="shareSelectedPhotos()">แชร์ (0)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SCREEN C: หน้าดูรูปเต็มจอ (Dark Mode)
+         ===================================================================== -->
+    <section id="screen-viewer" class="screen viewer-screen" aria-label="ดูรูปเต็มจอ">
+      <header class="viewer-topbar">
+        <button class="btn btn-sm" style="background:rgba(255,255,255,0.12); color:#FFF;" onclick="closeViewer()">
+          ‹ ย้อนกลับ
+        </button>
+        <span id="viewer-counter" class="tabular-nums" style="font-size:0.85rem; color:#CBD5E1;">1 / 1</span>
+        <button class="btn btn-sm" style="background:rgba(255,255,255,0.12); color:#FFF;" onclick="toggleViewerZoom()">
+          🔍 ซูม
+        </button>
+      </header>
+
+      <div class="viewer-stage" id="viewer-stage" ondblclick="toggleViewerZoom()">
+        <button class="viewer-nav-arrow prev" onclick="stepViewer(-1)" aria-label="รูปก่อนหน้า">‹</button>
+        <img id="viewer-image" src="" alt="รูปถ่ายหน้างาน" />
+        <button class="viewer-nav-arrow next" onclick="stepViewer(1)" aria-label="รูปถัดไป">›</button>
+      </div>
+
+      <div class="viewer-bottom-sheet">
+        <div class="viewer-comment-box">
+          <div class="viewer-comment-header">
+            <span>คอมเมนต์ / รายละเอียดหน้างาน</span>
+            <span id="comment-save-status" style="color:#5EEAD4;">บันทึกอัตโนมัติแล้ว</span>
+          </div>
+          <textarea id="viewer-comment-input" class="viewer-comment-input" rows="2" placeholder="พิมพ์บันทึกจุดตรวจงาน หมายเหตุ..." oninput="handleCommentAutoSave()"></textarea>
+        </div>
+
+        <div class="viewer-gps-card">
+          <div style="min-width:0; flex:1;">
+            <div id="viewer-date-text" class="tabular-nums" style="font-size:0.75rem; color:#94A3B8;"></div>
+            <div id="viewer-gps-text" style="font-size:0.84rem; font-weight:500; margin-top:2px;"></div>
+          </div>
+          <button id="btn-open-gmaps" class="btn btn-sm" style="background:rgba(234,88,12,0.2); color:#FDBA74; flex-shrink:0;" onclick="openInGoogleMaps()">
+            เปิดใน Google Maps
+          </button>
+        </div>
+
+        <div class="viewer-actions-row">
+          <button class="btn btn-sm" style="background:rgba(255,255,255,0.12); color:#FFF;" onclick="shareCurrentGeneral()">
+            แชร์ทั่วไป
+          </button>
+          <button class="btn btn-line btn-sm" onclick="openLineShareSheet()">
+            แชร์ LINE
+          </button>
+          <button class="btn btn-sm" style="background:rgba(220,38,38,0.22); color:#FCA5A5;" onclick="deleteCurrentPhotoToTrash()">
+            ลบ
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SCREEN D: แผนที่ภาพรวมอัลบั้ม (Leaflet + OpenStreetMap)
+         ===================================================================== -->
+    <section id="screen-map" class="screen" aria-label="แผนที่ภาพรวมอัลบั้ม">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" onclick="navigateTo('screen-album')" aria-label="ย้อนกลับ">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <div>
+            <h2 class="topbar-title">แผนที่ภาพรวมอัลบั้ม</h2>
+            <p id="map-subtitle" class="topbar-subtitle">แสดงหมุดพิกัดทั้งหมด</p>
+          </div>
+        </div>
+      </header>
+
+      <div id="map-container" class="map-container">
+        <div id="leaflet-map"></div>
+        <div id="map-pin-card" class="map-pin-card" style="display:none;">
+          <img id="map-card-img" class="map-pin-thumb" src="" alt="" />
+          <div style="flex:1; min-width:0;">
+            <div id="map-card-date" class="tabular-nums" style="font-size:0.75rem; color:var(--primary-text); font-weight:600;"></div>
+            <div id="map-card-addr" style="font-size:0.85rem; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openPhotoFromMapCard()">ดูรูปนี้</button>
+        </div>
+      </div>
+
+      <div id="map-empty-state" class="empty-state" style="display:none;">
+        <div class="empty-icon">🗺️</div>
+        <h3 style="margin:0 0 6px 0; color:var(--text-primary);">ยังไม่มีรูปที่มีตำแหน่ง GPS ในอัลบั้มนี้</h3>
+        <p style="margin:0; font-size:0.86rem;">เปิดตำแหน่ง GPS ขณะถ่ายรูปเพื่อให้หมุดแสดงบนแผนที่</p>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SCREEN E: ค้นหารูปข้ามอัลบั้ม
+         ===================================================================== -->
+    <section id="screen-search" class="screen" aria-label="ค้นหารูป">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" onclick="navigateTo('screen-home')" aria-label="ย้อนกลับ">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <h2 class="topbar-title">ค้นหารูปข้ามอัลบั้ม</h2>
+        </div>
+      </header>
+
+      <main class="scroll-area">
+        <div class="search-box">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="global-search-input" type="search" class="search-input" placeholder="ค้นหาคอมเมนต์, ที่อยู่, วันที่ (เช่น ตุลาคม, 2569)..." oninput="renderGlobalSearch()" />
+        </div>
+
+        <div class="section-label">
+          <span>ผลการค้นหา</span>
+          <span id="search-result-count" class="tabular-nums">พบ 0 รูป</span>
+        </div>
+
+        <div id="search-results-grid" class="photo-grid-3"></div>
+      </main>
+    </section>
+
+    <!-- =====================================================================
+         SCREEN F: ถังขยะ
+         ===================================================================== -->
+    <section id="screen-trash" class="screen" aria-label="ถังขยะ">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" onclick="navigateTo('screen-home')" aria-label="ย้อนกลับ">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <div>
+            <h2 class="topbar-title">ถังขยะ</h2>
+            <p class="topbar-subtitle">ลบถาวรอัตโนมัติหลัง 30 วัน</p>
+          </div>
+        </div>
+        <button id="btn-empty-trash" class="btn btn-danger-soft btn-sm" onclick="confirmEmptyTrash()">ล้างทั้งหมด</button>
+      </header>
+
+      <main class="scroll-area">
+        <div id="trash-grid" class="photo-grid-3"></div>
+        <div id="trash-empty-state" class="empty-state" style="display:none;">
+          <div class="empty-icon">🗑️</div>
+          <h3 style="margin:0 0 6px 0; color:var(--text-primary);">ถังขยะว่างเปล่า</h3>
+          <p style="margin:0; font-size:0.86rem;">รูปที่ถูกลบจะถูกเก็บไว้ที่นี่ 30 วันก่อนลบถาวร</p>
+        </div>
+      </main>
+
+      <div id="trash-bottom-dock" class="bottom-dock" style="justify-content:space-between;">
+        <button class="btn btn-secondary btn-sm" onclick="toggleSelectAllTrash()">เลือกทั้งหมด</button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-outline-primary btn-sm" onclick="restoreSelectedTrash()">♻️ กู้คืน</button>
+          <button class="btn btn-danger btn-sm" onclick="confirmDeleteTrashPermanent()">🗑️ ลบถาวร</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SCREEN G: สำรอง/กู้คืนข้อมูล
+         ===================================================================== -->
+    <section id="screen-backup" class="screen" aria-label="สำรองและกู้คืนข้อมูล">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" onclick="navigateTo('screen-home')" aria-label="ย้อนกลับ">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <h2 class="topbar-title">สำรอง / กู้คืนข้อมูล</h2>
+        </div>
+      </header>
+
+      <main class="scroll-area">
+        <div class="action-card">
+          <h3 style="margin:0 0 6px 0; font-size:1.05rem;">💾 สำรองข้อมูลในเครื่อง</h3>
+          <p style="margin:0 0 14px 0; font-size:0.86rem; color:var(--text-secondary);">
+            ส่งออกรูปภาพ อัลบั้ม พิกัด GPS และคอมเมนต์ทั้งหมดไปยังโฟลเดอร์สำรองบนเครื่องหรือ SD Card
+          </p>
+          <button class="btn btn-primary" style="width:100%;" onclick="startBackupSimulation()">สำรองข้อมูลตอนนี้</button>
+        </div>
+
+        <div class="action-card">
+          <h3 style="margin:0 0 6px 0; font-size:1.05rem;">📥 กู้คืนจากโฟลเดอร์สำรอง</h3>
+          <p style="margin:0 0 14px 0; font-size:0.86rem; color:var(--text-secondary);">
+            ระบบจะ <strong>"เพิ่ม"</strong> เฉพาะรูปและอัลบั้มที่ยังไม่มีในเครื่อง <strong>ไม่ทับข้อมูลเดิมที่มีอยู่</strong>
+          </p>
+          <button class="btn btn-secondary" style="width:100%;" onclick="startRestoreSimulation()">กู้คืนจากโฟลเดอร์สำรอง</button>
+        </div>
+
+        <div id="backup-progress-card" class="action-card" style="display:none;">
+          <div style="display:flex; justify-content:space-between; font-size:0.88rem; font-weight:600;">
+            <span id="backup-status-text">กำลังเตรียมข้อมูล...</span>
+            <span id="backup-count-text" class="tabular-nums">0/0</span>
+          </div>
+          <div class="progress-track">
+            <div id="backup-progress-fill" class="progress-fill"></div>
+          </div>
+          <p id="backup-summary-text" style="margin:6px 0 0 0; font-size:0.82rem; color:var(--primary-text);"></p>
+        </div>
+      </main>
+    </section>
+
+    <!-- =====================================================================
+         SCREEN H: ป๊อปอัปทั่วไป (Modals / Bottom Sheets)
+         ===================================================================== -->
+    <div id="modal-backdrop" class="modal-backdrop" onclick="closeModalOnBackdrop(event)">
+      <div class="modal-sheet" id="modal-content"></div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="app.js"></script>
+</body>
+</html>
