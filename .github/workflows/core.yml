@@ -28,3 +28,4 @@ jobs:
       - run: pip install playwright && playwright install --with-deps chromium
       - run: cargo run -q -p albumme-core --example snapshot > snap.json
       - run: python3 ui-test/smoke.py snap.json
+      - run: python3 ui-test/nav.py

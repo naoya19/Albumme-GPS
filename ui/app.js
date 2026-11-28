@@ -405,33 +405,34 @@ function updateSmartTrashIcons() {
   }
 }
 
-// Phone Back button: step back one screen instead of leaving the app.
-// One dummy history entry exists only while there is something to go back from;
-// on a clean home screen it is removed, so Back there exits normally.
-let backDummy = false, ignorePop = false;
-function canGoBackInApp() {
-  return document.getElementById('modal-backdrop').classList.contains('open')
-    || state.multiSelectMode || state.currentScreen !== 'screen-home';
-}
-function syncHistory() {
-  const need = canGoBackInApp();
-  if (need && !backDummy) { history.pushState({ back: 1 }, ''); backDummy = true; }
-  else if (!need && backDummy) { backDummy = false; ignorePop = true; history.back(); }
-}
+// Phone Back button: step back one screen at a time. On the home screen the first
+// press asks to confirm, a second press within 2.5 s closes the app.
+// A dummy history entry is kept on top so Back is always ours to handle.
+let exitArmed = false, exitTimer = null;
 function handleBack() {
   if (document.getElementById('modal-backdrop').classList.contains('open')) return closeModal();
   const s = state.currentScreen;
-  if (s === 'screen-viewer') return closeViewer();
+  if (s === 'screen-viewer') {
+    const v = document.getElementById('screen-viewer');
+    if (v.classList.contains('viewer-full')) return v.classList.remove('viewer-full');
+    return closeViewer();
+  }
   if (s === 'screen-album' && state.multiSelectMode) return toggleMultiSelect();
   if (s === 'screen-album') return goBackFromAlbum();
   if (s === 'screen-map') return navigateTo('screen-album');
-  navigateTo('screen-home');
+  if (s !== 'screen-home') return navigateTo('screen-home');
+  if (exitArmed) {
+    if (window.AndroidNative && window.AndroidNative.exitApp) window.AndroidNative.exitApp();
+    return;
+  }
+  exitArmed = true;
+  showToast('กดย้อนกลับอีกครั้งเพื่อปิดแอพ');
+  clearTimeout(exitTimer);
+  exitTimer = setTimeout(() => { exitArmed = false; }, 2500);
 }
 window.addEventListener('popstate', () => {
-  if (ignorePop) { ignorePop = false; return; }
-  backDummy = false;
   handleBack();
-  syncHistory();
+  history.pushState({ back: 1 }, '');
 });
 
 function navigateTo(screenId) {
@@ -444,7 +445,6 @@ function navigateTo(screenId) {
   if (screenId === 'screen-album') renderAlbumDetail();
   if (screenId === 'screen-search') renderGlobalSearch();
   if (screenId === 'screen-trash') renderTrash();
-  syncHistory();
 }
 
 // ==========================================================================
@@ -548,7 +548,6 @@ function renderAlbumDetail() {
   document.getElementById('album-view-subtitle').textContent = `${photos.length} รูปในอัลบั้มนี้`;
   document.getElementById('album-photo-count-label').textContent = `${photos.length} รูป`;
 
-  syncHistory();
   document.getElementById('btn-toggle-select').textContent = state.multiSelectMode ? 'ยกเลิก' : 'เลือก';
   document.getElementById('album-fab-dock').style.display = state.multiSelectMode ? 'none' : 'flex';
   document.getElementById('album-select-dock').style.display = state.multiSelectMode ? 'flex' : 'none';
@@ -625,8 +624,24 @@ function selectAllInAlbum() {
   renderAlbumDetail();
 }
 
+function confirmModal(title, text, okLabel, okJs) {
+  openModal(`
+    <div class="modal-handle"></div>
+    <h3 class="modal-title" style="color:var(--danger);">${renderIconHtml('trash_full', 24)} ${title}</h3>
+    <p style="font-size:0.88rem; color:var(--text-secondary);">${text}</p>
+    <div class="modal-btn-row">
+      <button class="btn btn-secondary" onclick="closeModal()">ยกเลิก</button>
+      <button class="btn btn-danger" onclick="closeModal(); ${okJs}">${okLabel}</button>
+    </div>
+  `);
+}
+
 function moveSelectedToTrash() {
   if (state.selectedPhotoIds.size === 0) return showToast('กรุณาเลือกรูปก่อน');
+  confirmModal(`ลบ ${state.selectedPhotoIds.size} รูป?`, 'รูปจะถูกย้ายไปถังขยะ กู้คืนได้ภายใน 30 วัน', 'ยืนยันการลบ', 'moveSelectedToTrashNow()');
+}
+
+function moveSelectedToTrashNow() {
   state.photos.forEach(p => {
     if (state.selectedPhotoIds.has(p.id)) p.inTrash = true;
   });
@@ -682,6 +697,7 @@ function simulateAddPhoto(albumId, withGps) {
 function openViewer(photoId, listIds) {
   state.viewerPhotoIds = listIds;
   state.viewerIndex = Math.max(0, listIds.indexOf(photoId));
+  document.getElementById('screen-viewer').classList.remove('viewer-full');
   navigateTo('screen-viewer');
   renderViewer();
 }
@@ -725,11 +741,32 @@ function stepViewer(delta) {
   }
 }
 
+// Tap the photo: hide/show bars so the picture fills the screen.
+function toggleViewerFull() {
+  document.getElementById('screen-viewer').classList.toggle('viewer-full');
+}
+
+// Swipe left/right to change photo (ignored while zoomed or pinching).
+function initViewerSwipe() {
+  const stage = document.getElementById('viewer-stage');
+  let x0 = 0, y0 = 0, multi = false;
+  stage.addEventListener('touchstart', e => {
+    multi = e.touches.length > 1;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+  }, { passive: true });
+  stage.addEventListener('touchend', e => {
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    if (multi || document.getElementById('viewer-image').classList.contains('zoomed')) return;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) stepViewer(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
+
 function toggleViewerZoom() {
   document.getElementById('viewer-image').classList.toggle('zoomed');
 }
 
 function closeViewer() {
+  document.getElementById('screen-viewer').classList.remove('viewer-full');
   navigateTo(state.currentAlbumId ? 'screen-album' : 'screen-search');
 }
 
@@ -785,6 +822,10 @@ function openLineShareSheet() {
 }
 
 function deleteCurrentPhotoToTrash() {
+  confirmModal('ลบรูปนี้?', 'รูปจะถูกย้ายไปถังขยะ กู้คืนได้ภายใน 30 วัน', 'ยืนยันการลบ', 'deleteCurrentPhotoNow()');
+}
+
+function deleteCurrentPhotoNow() {
   const photo = state.photos.find(p => p.id === state.viewerPhotoIds[state.viewerIndex]);
   if (!photo) return;
   photo.inTrash = true;
@@ -1187,12 +1228,10 @@ function showPermissionErrorModal(permissionType) {
 function openModal(html) {
   document.getElementById('modal-content').innerHTML = html;
   document.getElementById('modal-backdrop').classList.add('open');
-  syncHistory();
 }
 
 function closeModal() {
   document.getElementById('modal-backdrop').classList.remove('open');
-  syncHistory();
 }
 
 function closeModalOnBackdrop(e) {
@@ -1219,6 +1258,8 @@ function escapeHtml(str) {
 // Initialize App
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
+  history.pushState({ back: 1 }, '');
+  initViewerSwipe();
   hydrateStaticIcons();
   if (tauri) { state.albums = []; state.photos = []; }
   renderHome();

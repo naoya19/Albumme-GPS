@@ -71,6 +71,8 @@ class AlbummeNative(private val act: ComponentActivity) {
             val a = JSONArray(outbox); outbox.clear(); a.toString()
         }
 
+        @JavascriptInterface fun exitApp() = act.runOnUiThread { act.finish() }
+
         @JavascriptInterface fun openExternalUrl(url: String) {
             if (!url.startsWith("https://") && !url.startsWith("http://")) return
             act.runOnUiThread {

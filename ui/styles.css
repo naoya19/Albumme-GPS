@@ -997,3 +997,8 @@ body[data-theme="dark"] .fab-pill {
 .brand-mark { width: 34px; height: 34px; border-radius: 10px; }
 .topbar-title { font-size: 1.05rem; }
 .topbar-actions .icon-btn { width: 38px; height: 38px; }
+
+/* Tap on photo: full-screen view */
+#screen-viewer.viewer-full .viewer-topbar,
+#screen-viewer.viewer-full .viewer-bottom-sheet,
+#screen-viewer.viewer-full .viewer-nav-arrow { display: none; }
