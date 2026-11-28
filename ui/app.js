@@ -5,6 +5,7 @@
 // Native Android Bridge Adapter (Connect your Kotlin/Java @JavascriptInterface here)
 const AndroidBridge = {
   takePhoto: (albumId) => {
+    if (nativeNotReady()) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
     if (window.AndroidNative && window.AndroidNative.takePhoto) {
       window.AndroidNative.takePhoto(albumId);
     } else {
@@ -12,6 +13,7 @@ const AndroidBridge = {
     }
   },
   pickGallery: (albumId) => {
+    if (nativeNotReady()) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
     if (window.AndroidNative && window.AndroidNative.pickGallery) {
       window.AndroidNative.pickGallery(albumId);
     } else {
@@ -19,6 +21,7 @@ const AndroidBridge = {
     }
   },
   shareGeneral: (photoIds) => {
+    if (nativeNotReady()) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
     if (window.AndroidNative && window.AndroidNative.shareGeneral) {
       window.AndroidNative.shareGeneral(JSON.stringify(photoIds));
     } else {
@@ -26,6 +29,7 @@ const AndroidBridge = {
     }
   },
   shareLine: (photoId, mode, textPayload) => {
+    if (nativeNotReady()) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
     if (window.AndroidNative && window.AndroidNative.shareLine) {
       window.AndroidNative.shareLine(photoId, mode, textPayload);
     } else {
@@ -41,6 +45,34 @@ const AndroidBridge = {
     }
   }
 };
+
+// Native storage (Tauri + Rust core). In a plain browser `__TAURI__` is missing,
+// so the sample data below stays in memory and the UI works as a demo.
+const tauri = window.__TAURI__;
+const nativeNotReady = () => tauri && !window.AndroidNative;
+
+function rerender() {
+  const fn = { 'screen-home': renderHome, 'screen-album': renderAlbumDetail, 'screen-trash': renderTrash, 'screen-search': renderGlobalSearch }[state.currentScreen];
+  if (fn) fn();
+}
+
+function applySnapshot(snap) {
+  state.albums = snap.albums;
+  state.photos = snap.photos.map(p => ({ ...p, src: tauri.core.convertFileSrc(p.path) }));
+  rerender();
+}
+
+// Screens update optimistically, then this replaces the state with the saved truth
+// (or reloads it if the change failed).
+async function native(cmd, args = {}) {
+  if (!tauri) return;
+  try {
+    applySnapshot(await tauri.core.invoke(cmd, args));
+  } catch (e) {
+    showToast(String(e));
+    try { applySnapshot(await tauri.core.invoke('load')); } catch (_) { /* keep what is on screen */ }
+  }
+}
 
 // Sample Initial Data (Thai Buddhist Era Dates)
 const state = {
@@ -334,6 +366,7 @@ function moveSelectedToTrash() {
   state.photos.forEach(p => {
     if (state.selectedPhotoIds.has(p.id)) p.inTrash = true;
   });
+  native('trash', { ids: [...state.selectedPhotoIds] });
   const count = state.selectedPhotoIds.size;
   state.selectedPhotoIds.clear();
   state.multiSelectMode = false;
@@ -441,6 +474,7 @@ function handleCommentAutoSave() {
     const photo = state.photos.find(p => p.id === state.viewerPhotoIds[state.viewerIndex]);
     if (photo) {
       photo.comment = document.getElementById('viewer-comment-input').value;
+      native('set_comment', { id: photo.id, comment: photo.comment });
     }
     status.textContent = 'บันทึกอัตโนมัติแล้ว';
   }, 350);
@@ -486,6 +520,7 @@ function deleteCurrentPhotoToTrash() {
   const photo = state.photos.find(p => p.id === state.viewerPhotoIds[state.viewerIndex]);
   if (!photo) return;
   photo.inTrash = true;
+  native('trash', { ids: [photo.id] });
   state.viewerPhotoIds.splice(state.viewerIndex, 1);
   showToast('ย้ายรูปไปถังขยะแล้ว');
   if (state.viewerPhotoIds.length === 0) {
@@ -648,6 +683,7 @@ function restoreSelectedTrash() {
   state.photos.forEach(p => {
     if (state.selectedTrashIds.has(p.id)) p.inTrash = false;
   });
+  native('restore', { ids: [...state.selectedTrashIds] });
   const count = state.selectedTrashIds.size;
   state.selectedTrashIds.clear();
   renderTrash();
@@ -668,6 +704,7 @@ function confirmDeleteTrashPermanent() {
 }
 
 function executeDeleteTrashPermanent() {
+  native('delete_forever', { ids: [...state.selectedTrashIds] });
   state.photos = state.photos.filter(p => !state.selectedTrashIds.has(p.id));
   state.selectedTrashIds.clear();
   closeModal();
@@ -682,7 +719,7 @@ function confirmEmptyTrash() {
     <p style="font-size:0.9rem; color:var(--text-secondary);">รูปทั้งหมดในถังขยะจะถูกลบถาวรทันทีและไม่สามารถย้อนกลับได้</p>
     <div class="modal-btn-row">
       <button class="btn btn-secondary" onclick="closeModal()">ยกเลิก</button>
-      <button class="btn btn-danger" onclick="state.photos = state.photos.filter(p => !p.inTrash); state.selectedTrashIds.clear(); closeModal(); renderTrash(); showToast('ล้างถังขยะแล้ว');">ล้างทั้งหมด</button>
+      <button class="btn btn-danger" onclick="native('empty_trash'); state.photos = state.photos.filter(p => !p.inTrash); state.selectedTrashIds.clear(); closeModal(); renderTrash(); showToast('ล้างถังขยะแล้ว');">ล้างทั้งหมด</button>
     </div>
   `);
 }
@@ -691,10 +728,12 @@ function confirmEmptyTrash() {
 // SCREEN G: Backup & Restore Simulation
 // ==========================================================================
 function startBackupSimulation() {
+  if (nativeNotReady()) return showToast('สำรองข้อมูลจะเพิ่มในขั้นถัดไป');
   runProgressTask('กำลังสำรองรูป', 40, 'สำรองข้อมูลครบ 40/40 รายการเรียบร้อยแล้ว');
 }
 
 function startRestoreSimulation() {
+  if (nativeNotReady()) return showToast('กู้คืนข้อมูลจะเพิ่มในขั้นถัดไป');
   runProgressTask('กำลังกู้คืนรูปใหม่', 25, 'กู้คืนสำเร็จ: เพิ่มใหม่ 6 รายการ (ข้ามรายการที่มีอยู่แล้ว 19 รายการ)');
 }
 
@@ -754,6 +793,7 @@ function confirmCreateAlbum(parentId) {
   if (parentId) renderAlbumDetail();
   else renderHome();
   showToast('สร้างอัลบั้มเรียบร้อย');
+  native('create_album', { name, parentId });
 }
 
 function openAlbumContextMenu(albumId) {
@@ -791,6 +831,7 @@ function executeRenameAlbum(albumId) {
   const newName = document.getElementById('rename-album-input').value.trim();
   if (!newName) return showToast('กรุณากรอกชื่ออัลบั้ม');
   alb.name = newName;
+  native('rename_album', { id: albumId, name: newName });
   closeModal();
   if (state.currentScreen === 'screen-album') renderAlbumDetail();
   else renderHome();
@@ -815,6 +856,7 @@ function executeDeleteAlbum(albumId) {
   const allTargetIds = [albumId, ...subIds];
   state.albums = state.albums.filter(a => !allTargetIds.includes(a.id));
   state.photos = state.photos.filter(p => !allTargetIds.includes(p.albumId));
+  native('delete_album', { id: albumId });
   closeModal();
   if (state.currentScreen === 'screen-album') renderAlbumDetail();
   else renderHome();
@@ -841,6 +883,7 @@ function executeMovePhotos(targetAlbumId) {
   state.photos.forEach(p => {
     if (state.selectedPhotoIds.has(p.id)) p.albumId = targetAlbumId;
   });
+  native('move_photos', { ids: [...state.selectedPhotoIds], target: targetAlbumId });
   const count = state.selectedPhotoIds.size;
   state.selectedPhotoIds.clear();
   state.multiSelectMode = false;
@@ -894,5 +937,7 @@ function escapeHtml(str) {
 
 // Initialize App
 document.addEventListener('DOMContentLoaded', () => {
+  if (tauri) { state.albums = []; state.photos = []; }
   renderHome();
+  native('load');
 });

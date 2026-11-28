@@ -38,7 +38,7 @@ fn trash_restore_and_cover() {
 
 #[test]
 fn purge_only_after_retention() {
-    let (mut d, a, _) = sample();
+    let (mut d, a, _b) = sample();
     let old = d.add_photo(&a, "/old.jpg", None, None, NOW).unwrap();
     let recent = d.add_photo(&a, "/recent.jpg", None, None, NOW).unwrap();
     d.trash(&[old.id.clone()], "2026-10-01T00:00:00Z");
@@ -135,4 +135,28 @@ fn store_roundtrips_and_survives_missing_file() {
 fn thai_date_format() {
     assert_eq!(format_thai_date("2026-10-23T03:00:00Z"), "23 ตุลาคม 2569");
     assert_eq!(format_thai_date("garbage"), "ไม่ทราบวันที่");
+}
+
+#[test]
+fn snapshot_is_ui_shaped_newest_first() {
+    let (mut d, a, _b) = sample();
+    let old = d.add_photo(&a, "/old.jpg", None, None, "2026-11-01T02:42:00Z").unwrap();
+    let new = d.add_photo(&a, "/new.jpg", Some(13.8), Some(100.3), "2026-11-02T01:00:00Z").unwrap();
+    d.trash(&[old.id.clone()], NOW);
+    let v = serde_json::to_value(d.snapshot()).unwrap();
+    let photos = v["photos"].as_array().unwrap();
+    assert_eq!(photos[0]["id"], new.id);
+    assert_eq!(photos[0]["albumId"], a);
+    assert_eq!(photos[0]["inTrash"], false);
+    assert_eq!(photos[0]["lat"], 13.8);
+    assert_eq!(photos[1]["inTrash"], true);
+    assert_eq!(photos[1]["lat"], serde_json::Value::Null);
+    assert_eq!(photos[1]["address"], "");
+    // 02:42Z is 09:42 in Thailand, year is Buddhist era
+    assert_eq!(photos[1]["timeLabel"], "09:42 น.");
+    assert_eq!(photos[1]["dateLabel"], "1 พฤศจิกายน 2569");
+    let albums = v["albums"].as_array().unwrap();
+    let top = albums.iter().find(|x| x["id"] == a).unwrap();
+    assert_eq!(top["parentId"], serde_json::Value::Null);
+    assert!(albums.iter().any(|x| x["parentId"] == a));
 }

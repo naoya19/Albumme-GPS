@@ -1,0 +1,21 @@
+[package]
+name = "albumme-app"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "albumme_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+albumme-core = { path = "../core" }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+serde_json = "1"
+tempfile = "3"

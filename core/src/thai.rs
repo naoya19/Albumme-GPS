@@ -1,4 +1,4 @@
-use chrono::{DateTime, Datelike, FixedOffset};
+use chrono::{DateTime, Datelike, FixedOffset, Timelike};
 
 const MONTHS: [&str; 12] = [
     "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
@@ -24,5 +24,13 @@ pub fn day_key(iso: &str) -> String {
     match local(iso) {
         Some(d) => format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day()),
         None => "unknown".to_string(),
+    }
+}
+
+/// "09:42 น." (Thailand time).
+pub fn format_thai_time(iso: &str) -> String {
+    match local(iso) {
+        Some(d) => format!("{:02}:{:02} น.", d.hour(), d.minute()),
+        None => String::new(),
     }
 }
