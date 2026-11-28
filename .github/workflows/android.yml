@@ -15,9 +15,8 @@ jobs:
         with: { targets: aarch64-linux-android }
       - uses: Swatinem/rust-cache@v2
       - name: Build debug APK (arm64)
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           npx --yes @tauri-apps/cli@2 android init --ci
           npx --yes @tauri-apps/cli@2 android build --apk --debug --target aarch64
       - uses: actions/upload-artifact@v4
