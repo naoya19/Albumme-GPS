@@ -426,7 +426,6 @@ function updateSmartTrashIcons() {
 
 // Phone Back button: step back one screen at a time. On the home screen the first
 // press asks to confirm, a second press within 2.5 s closes the app.
-// A dummy history entry is kept on top so Back is always ours to handle.
 let exitArmed = false, exitTimer = null;
 function handleBack() {
   if (document.getElementById('modal-backdrop').classList.contains('open')) return closeModal();
@@ -449,10 +448,8 @@ function handleBack() {
   clearTimeout(exitTimer);
   exitTimer = setTimeout(() => { exitArmed = false; }, 2500);
 }
-window.addEventListener('popstate', () => {
-  handleBack();
-  history.pushState({ back: 1 }, '');
-});
+// Called by Kotlin's back-button callback (android-overlay/AlbummeNative.kt).
+window.nativeBack = handleBack;
 
 function navigateTo(screenId) {
   document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
@@ -1274,7 +1271,6 @@ function escapeHtml(str) {
 // Initialize App
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
-  history.pushState({ back: 1 }, '');
   initViewerSwipe();
   hydrateStaticIcons();
   if (tauri) { state.albums = []; state.photos = []; }

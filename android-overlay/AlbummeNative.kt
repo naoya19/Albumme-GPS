@@ -20,6 +20,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -32,7 +33,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** Own provider so we never clash with the file provider Tauri generates. */
-class AlbummeFileProvider : FileProvider()
+class AlbummeFileProvider : FileProvider() {
+    // Files under share/original are reported as generic files, so WhatsApp / Telegram
+    // send them as documents (original bytes, no recompression) instead of as photos.
+    override fun getType(uri: android.net.Uri): String? =
+        if (uri.path?.contains("/share/original/") == true) "application/octet-stream" else super.getType(uri)
+}
 
 /**
  * Camera, GPS and Gallery for the web UI. Kotlin only fetches a temp file (+ GPS);
@@ -53,6 +59,13 @@ class AlbummeNative(private val act: ComponentActivity) {
 
     fun attach(w: WebView) {
         web = w
+        // Registered here (after Tauri's own AppPlugin callback, which would call webView.goBack()
+        // or close the app) because the newest callback runs first.
+        act.onBackPressedDispatcher.addCallback(act, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                w.evaluateJavascript("(window.nativeBack ? (window.nativeBack(), 1) : 0)") { r -> if (r != "1") act.finish() }
+            }
+        })
         w.addJavascriptInterface(Bridge(), "AndroidNative")
     }
 
@@ -151,7 +164,8 @@ class AlbummeNative(private val act: ComponentActivity) {
         val mode = o.getString("mode")
         val message = o.optString("message")
         val album = safeName(o.optString("albumName"))
-        val dir = File(act.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+        val shareRoot = File(act.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+        val dir = if (mode == "send") File(shareRoot, "original").apply { mkdirs() } else shareRoot
         val intent: Intent
         if (mode == "text") {
             intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
@@ -166,7 +180,7 @@ class AlbummeNative(private val act: ComponentActivity) {
             val uris = ArrayList(files.map { FileProvider.getUriForFile(act, act.packageName + ".albummefiles", it) })
             intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
                      else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            intent.type = if (mode == "lineImage") "image/jpeg" else "image/*"
+            intent.type = if (mode == "lineImage") "image/jpeg" else "application/octet-stream"
             if (mode == "send" && message.isNotEmpty()) intent.putExtra(Intent.EXTRA_TEXT, message)
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

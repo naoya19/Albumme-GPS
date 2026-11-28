@@ -8,10 +8,10 @@ def ok(msg, cond):
 
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860}, has_touch=True)
-    pg.goto("about:blank"); pg.goto((root / "ui/index.html").as_uri()); pg.wait_for_timeout(400)
+    pg.goto((root / "ui/index.html").as_uri()); pg.wait_for_timeout(400)
     pg.evaluate("window.__exit = 0; window.AndroidNative = { exitApp(){ window.__exit++ } }")
     scr = lambda: pg.evaluate("state.currentScreen")
-    def back(): pg.go_back(); pg.wait_for_timeout(200)
+    def back(): pg.evaluate("nativeBack()"); pg.wait_for_timeout(100)
     toast = lambda: pg.evaluate("document.getElementById('toast').textContent")
 
     top = pg.evaluate("state.albums.find(a=>!a.parentId).id")
