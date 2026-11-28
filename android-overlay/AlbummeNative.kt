@@ -175,7 +175,8 @@ class AlbummeNative(private val act: ComponentActivity) {
                 val src = File(paths.getString(i))
                 val ext = src.extension.ifEmpty { "jpg" }.lowercase()
                 if (mode == "lineImage") lineJpeg(src, File(dir, "${album}_LINE_${System.currentTimeMillis()}.jpg"))
-                else src.copyTo(File(dir, "${album}_${(i + 1).toString().padStart(3, '0')}.$ext"), true)
+                // Telegram sends any URI ending ".jpg" as a compressed photo; ".jpeg" + a non-image type goes as a file.
+                else src.copyTo(File(dir, "${album}_${(i + 1).toString().padStart(3, '0')}.${if (ext == "jpg") "jpeg" else ext}"), true)
             }
             val uris = ArrayList(files.map { FileProvider.getUriForFile(act, act.packageName + ".albummefiles", it) })
             intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
