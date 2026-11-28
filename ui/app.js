@@ -380,6 +380,35 @@ function updateSmartTrashIcons() {
   }
 }
 
+// Phone Back button: step back one screen instead of leaving the app.
+// One dummy history entry exists only while there is something to go back from;
+// on a clean home screen it is removed, so Back there exits normally.
+let backDummy = false, ignorePop = false;
+function canGoBackInApp() {
+  return document.getElementById('modal-backdrop').classList.contains('open')
+    || state.multiSelectMode || state.currentScreen !== 'screen-home';
+}
+function syncHistory() {
+  const need = canGoBackInApp();
+  if (need && !backDummy) { history.pushState({ back: 1 }, ''); backDummy = true; }
+  else if (!need && backDummy) { backDummy = false; ignorePop = true; history.back(); }
+}
+function handleBack() {
+  if (document.getElementById('modal-backdrop').classList.contains('open')) return closeModal();
+  const s = state.currentScreen;
+  if (s === 'screen-viewer') return closeViewer();
+  if (s === 'screen-album' && state.multiSelectMode) return toggleMultiSelect();
+  if (s === 'screen-album') return goBackFromAlbum();
+  if (s === 'screen-map') return navigateTo('screen-album');
+  navigateTo('screen-home');
+}
+window.addEventListener('popstate', () => {
+  if (ignorePop) { ignorePop = false; return; }
+  backDummy = false;
+  handleBack();
+  syncHistory();
+});
+
 function navigateTo(screenId) {
   document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
   document.getElementById(screenId).classList.add('active');
@@ -390,6 +419,7 @@ function navigateTo(screenId) {
   if (screenId === 'screen-album') renderAlbumDetail();
   if (screenId === 'screen-search') renderGlobalSearch();
   if (screenId === 'screen-trash') renderTrash();
+  syncHistory();
 }
 
 // ==========================================================================
@@ -493,6 +523,7 @@ function renderAlbumDetail() {
   document.getElementById('album-view-subtitle').textContent = `${photos.length} รูปในอัลบั้มนี้`;
   document.getElementById('album-photo-count-label').textContent = `${photos.length} รูป`;
 
+  syncHistory();
   document.getElementById('btn-toggle-select').textContent = state.multiSelectMode ? 'ยกเลิก' : 'เลือก';
   document.getElementById('album-fab-dock').style.display = state.multiSelectMode ? 'none' : 'flex';
   document.getElementById('album-select-dock').style.display = state.multiSelectMode ? 'flex' : 'none';
@@ -1131,10 +1162,12 @@ function showPermissionErrorModal(permissionType) {
 function openModal(html) {
   document.getElementById('modal-content').innerHTML = html;
   document.getElementById('modal-backdrop').classList.add('open');
+  syncHistory();
 }
 
 function closeModal() {
   document.getElementById('modal-backdrop').classList.remove('open');
+  syncHistory();
 }
 
 function closeModalOnBackdrop(e) {
