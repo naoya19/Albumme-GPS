@@ -1,5 +1,7 @@
 {
   "appName": "Albumme GPS",
+  "version": "2.0.0-3d-glass",
+  "iconStyle": "3D Skeuomorphic Glossy Glassmorphism (Royal Blue & Frosted Silver Glass)",
   "theme": {
     "light": {
       "bgPrimary": "#F8FAFC",
@@ -13,17 +15,17 @@
       "accentPrimary": "#0D9488",
       "accentPrimaryHover": "#0F766E",
       "accentPrimarySoft": "#CCFBF1",
+      "royalBlue3D": "#1D4ED8",
+      "royalBlueLight": "#3B82F6",
       "gpsBadge": "#EA580C",
-      "gpsBadgeSoft": "#FFEDD5",
       "lineGreen": "#06C755",
       "danger": "#DC2626",
-      "dangerSoft": "#FEE2E2",
-      "warning": "#D97706"
+      "dangerSoft": "#FEE2E2"
     },
     "viewerDark": {
       "bgPrimary": "#090D16",
       "bgSurface": "#111827",
-      "bgControl": "rgba(30, 41, 59, 0.85)",
+      "bgControl": "rgba(17, 24, 39, 0.94)",
       "borderSubtle": "rgba(255, 255, 255, 0.12)",
       "textPrimary": "#F8FAFC",
       "textSecondary": "#CBD5E1"
@@ -31,25 +33,6 @@
   },
   "typography": {
     "fontFamily": "'IBM Plex Sans Thai', 'Noto Sans Thai', -apple-system, BlinkMacSystemFont, sans-serif",
-    "numericVariant": "tabular-nums",
-    "scale": {
-      "pageTitle": "1.25rem (20px)",
-      "sectionTitle": "0.9375rem (15px)",
-      "body": "0.9375rem (15px)",
-      "caption": "0.75rem (12px)",
-      "badge": "0.6875rem (11px)"
-    }
-  },
-  "radii": {
-    "card": "16px",
-    "button": "12px",
-    "pill": "9999px",
-    "gridTile": "6px",
-    "modal": "24px"
-  },
-  "touchTargets": {
-    "minButtonHeight": "48px",
-    "fabSize": "56px",
-    "gridGap": "4px"
+    "numericVariant": "tabular-nums"
   }
 }

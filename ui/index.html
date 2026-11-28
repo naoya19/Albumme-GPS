@@ -9,6 +9,45 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
+  <!-- Shared SVG Gradients for 3D Skeuomorphic Glossy Glassmorphism Icons -->
+  <svg width="0" height="0" style="position:absolute; pointer-events:none;" aria-hidden="true">
+    <defs>
+      <linearGradient id="g-blue-3d" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#3B82F6"/>
+        <stop offset="50%" stop-color="#1D4ED8"/>
+        <stop offset="100%" stop-color="#1E3A8A"/>
+      </linearGradient>
+      <linearGradient id="g-blue-glass" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.92"/>
+        <stop offset="55%" stop-color="#2563EB" stop-opacity="0.88"/>
+        <stop offset="100%" stop-color="#1E3A8A" stop-opacity="0.96"/>
+      </linearGradient>
+      <linearGradient id="g-silver-glass" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#F8FAFC" stop-opacity="0.95"/>
+        <stop offset="50%" stop-color="#CBD5E1" stop-opacity="0.75"/>
+        <stop offset="100%" stop-color="#64748B" stop-opacity="0.9"/>
+      </linearGradient>
+      <linearGradient id="g-glass-sheen" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.78"/>
+        <stop offset="48%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+        <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+      </linearGradient>
+      <linearGradient id="g-metal-rim" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#94A3B8"/>
+        <stop offset="30%" stop-color="#F8FAFC"/>
+        <stop offset="65%" stop-color="#CBD5E1"/>
+        <stop offset="100%" stop-color="#64748B"/>
+      </linearGradient>
+      <radialGradient id="g-lens-glass" cx="38%" cy="35%" r="65%">
+        <stop offset="0%" stop-color="#93C5FD"/>
+        <stop offset="32%" stop-color="#1E40AF"/>
+        <stop offset="68%" stop-color="#0F172A"/>
+        <stop offset="88%" stop-color="#38BDF8"/>
+        <stop offset="100%" stop-color="#1E293B"/>
+      </radialGradient>
+    </defs>
+  </svg>
+
   <div class="app-shell">
 
     <!-- =====================================================================
@@ -17,24 +56,22 @@
     <section id="screen-home" class="screen active" aria-label="อัลบั้มของฉัน">
       <header class="topbar">
         <div class="topbar-left">
-          <div class="brand-mark" aria-hidden="true">
-            <!-- Replace with your Albumme GPS logo SVG/IMG -->
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-          </div>
+          <div class="brand-mark" data-icon="gps" data-size="26"></div>
           <div>
             <h1 class="topbar-title">Albumme GPS</h1>
             <p class="topbar-subtitle">อัลบั้มของฉัน (ออฟไลน์ในเครื่อง)</p>
           </div>
         </div>
         <div class="topbar-actions">
+          <button id="theme-btn" class="icon-btn" onclick="toggleTheme()" title="สลับธีมสว่าง/มืด" aria-label="สลับธีมสว่าง/มืด"><span id="theme-ico" style="font-size:20px;line-height:1">🌙</span></button>
           <button class="icon-btn" onclick="navigateTo('screen-search')" title="ค้นหารูปข้ามอัลบั้ม" aria-label="ค้นหารูปข้ามอัลบั้ม">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span data-icon="search" data-size="24"></span>
           </button>
           <button class="icon-btn" onclick="navigateTo('screen-backup')" title="สำรองและกู้คืนข้อมูล" aria-label="สำรองและกู้คืนข้อมูล">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            <span data-icon="backup" data-size="24"></span>
           </button>
           <button class="icon-btn" onclick="navigateTo('screen-trash')" title="ถังขยะ" aria-label="ถังขยะ">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            <span id="home-trash-icon" data-icon="trash_full" data-size="25"></span>
             <span id="trash-badge" class="badge-dot" style="display:none;">0</span>
           </button>
         </div>
@@ -42,14 +79,14 @@
 
       <main class="scroll-area">
         <div class="search-box">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span class="search-ico" data-icon="search" data-size="20"></span>
           <input id="album-search-input" type="search" class="search-input" placeholder="ค้นหาชื่ออัลบั้ม..." oninput="renderHome()" />
         </div>
 
         <div id="album-list-container" class="album-list"></div>
         <div id="home-empty-state" class="empty-state" style="display:none;">
           <div class="empty-icon">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            <span data-icon="folder" data-size="44"></span>
           </div>
           <h3 style="margin:0 0 6px 0; color:var(--text-primary);">ยังไม่มีอัลบั้ม</h3>
           <p style="margin:0; font-size:0.88rem;">กดปุ่ม "สร้างอัลบั้มใหม่" ด้านล่างเพื่อเริ่มต้นจัดเก็บรูปพร้อมพิกัด GPS</p>
@@ -59,8 +96,8 @@
       <!-- Thumb-zone Bottom Bar -->
       <div class="bottom-dock">
         <button class="btn btn-primary" style="width:100%;" onclick="openCreateAlbumModal(null)">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-          สร้างอัลบั้มใหม่
+          <span data-icon="folder" data-size="24"></span>
+          <span>+ สร้างอัลบั้มใหม่</span>
         </button>
       </div>
     </section>
@@ -72,7 +109,7 @@
       <header class="topbar">
         <div class="topbar-left">
           <button class="icon-btn" onclick="goBackFromAlbum()" aria-label="ย้อนกลับ">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
           <div style="min-width:0;">
             <h2 id="album-view-title" class="topbar-title">ชื่ออัลบั้ม</h2>
@@ -88,10 +125,12 @@
         <!-- Quick Overview & Share Bar -->
         <div class="album-quick-strip">
           <button class="btn btn-outline-primary btn-sm" onclick="openAlbumMap()">
-            🗺️ แผนที่ภาพรวม
+            <span data-icon="map" data-size="22"></span>
+            <span>แผนที่ภาพรวม</span>
           </button>
           <button class="btn btn-secondary btn-sm" onclick="shareEntireAlbum()">
-            📤 แชร์ทั้งอัลบั้ม
+            <span data-icon="share" data-size="22"></span>
+            <span>แชร์ทั้งอัลบั้ม</span>
           </button>
         </div>
 
@@ -112,7 +151,9 @@
         <div id="album-photos-grouped"></div>
 
         <div id="album-empty-state" class="empty-state" style="display:none;">
-          <div class="empty-icon">📷</div>
+          <div class="empty-icon">
+            <span data-icon="camera" data-size="44"></span>
+          </div>
           <h3 style="margin:0 0 6px 0; color:var(--text-primary);">ยังไม่มีรูปภาพในอัลบั้มนี้</h3>
           <p style="margin:0; font-size:0.86rem;">ถ่ายรูปหน้างานหรือเพิ่มรูปจากคลังภาพได้ทันที</p>
         </div>
@@ -121,23 +162,32 @@
       <!-- Normal Mode: Floating Thumb-Zone Actions -->
       <div id="album-fab-dock" class="fab-dock">
         <button id="btn-new-subalbum" class="fab-pill" onclick="openCreateAlbumModal(state.currentAlbumId)">
-          📁+ อัลบั้มย่อย
+          <span data-icon="folder" data-size="22"></span>
+          <span>+ ย่อย</span>
         </button>
         <button class="fab-pill" onclick="triggerImportGallery()">
-          🖼️+ เพิ่มรูป
+          <span data-icon="gallery" data-size="22"></span>
+          <span>เพิ่มรูป</span>
         </button>
         <button class="fab-pill primary" onclick="triggerTakePhoto()">
-          📷 ถ่ายรูป
+          <span data-icon="camera" data-size="24"></span>
+          <span>ถ่ายรูป</span>
         </button>
       </div>
 
       <!-- Multi-Select Mode: Bottom Action Bar -->
       <div id="album-select-dock" class="bottom-dock" style="display:none; justify-content:space-between;">
-        <button class="btn btn-secondary btn-sm" onclick="selectAllInAlbum()">เลือกทั้งหมด</button>
+        <button class="btn btn-secondary btn-sm" onclick="selectAllInAlbum()">ทั้งหมด</button>
         <div style="display:flex; gap:6px;">
-          <button class="btn btn-danger-soft btn-sm" onclick="moveSelectedToTrash()">🗑️ ลบ</button>
-          <button class="btn btn-secondary btn-sm" onclick="openMoveModal()">📂 ย้าย</button>
-          <button class="btn btn-primary btn-sm" id="btn-share-selected" onclick="shareSelectedPhotos()">แชร์ (0)</button>
+          <button class="btn btn-danger-soft btn-sm" onclick="moveSelectedToTrash()">
+            <span data-icon="trash_empty" data-size="18"></span> ลบ
+          </button>
+          <button class="btn btn-secondary btn-sm" onclick="openMoveModal()">
+            <span data-icon="folder" data-size="18"></span> ย้าย
+          </button>
+          <button class="btn btn-primary btn-sm" id="btn-share-selected" onclick="shareSelectedPhotos()">
+            <span data-icon="share" data-size="18"></span> แชร์ (0)
+          </button>
         </div>
       </div>
     </section>
@@ -152,7 +202,7 @@
         </button>
         <span id="viewer-counter" class="tabular-nums" style="font-size:0.85rem; color:#CBD5E1;">1 / 1</span>
         <button class="btn btn-sm" style="background:rgba(255,255,255,0.12); color:#FFF;" onclick="toggleViewerZoom()">
-          🔍 ซูม
+          <span data-icon="search" data-size="18"></span> ซูม
         </button>
       </header>
 
@@ -165,31 +215,37 @@
       <div class="viewer-bottom-sheet">
         <div class="viewer-comment-box">
           <div class="viewer-comment-header">
-            <span>คอมเมนต์ / รายละเอียดหน้างาน</span>
+            <span style="display:inline-flex; align-items:center; gap:6px;">
+              <span data-icon="pen" data-size="16"></span>
+              <span>คอมเมนต์ / รายละเอียดหน้างาน</span>
+            </span>
             <span id="comment-save-status" style="color:#5EEAD4;">บันทึกอัตโนมัติแล้ว</span>
           </div>
           <textarea id="viewer-comment-input" class="viewer-comment-input" rows="2" placeholder="พิมพ์บันทึกจุดตรวจงาน หมายเหตุ..." oninput="handleCommentAutoSave()"></textarea>
         </div>
 
         <div class="viewer-gps-card">
-          <div style="min-width:0; flex:1;">
-            <div id="viewer-date-text" class="tabular-nums" style="font-size:0.75rem; color:#94A3B8;"></div>
-            <div id="viewer-gps-text" style="font-size:0.84rem; font-weight:500; margin-top:2px;"></div>
+          <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+            <span id="viewer-gps-icon" data-icon="gps" data-size="26"></span>
+            <div style="min-width:0; flex:1;">
+              <div id="viewer-date-text" class="tabular-nums" style="font-size:0.75rem; color:#94A3B8;"></div>
+              <div id="viewer-gps-text" style="font-size:0.84rem; font-weight:500; margin-top:2px;"></div>
+            </div>
           </div>
-          <button id="btn-open-gmaps" class="btn btn-sm" style="background:rgba(234,88,12,0.2); color:#FDBA74; flex-shrink:0;" onclick="openInGoogleMaps()">
-            เปิดใน Google Maps
+          <button id="btn-open-gmaps" class="btn btn-sm" style="background:rgba(59,130,246,0.22); color:#93C5FD; border:1px solid rgba(59,130,246,0.35); flex-shrink:0;" onclick="openInGoogleMaps()">
+            <span data-icon="map" data-size="18"></span> Maps
           </button>
         </div>
 
         <div class="viewer-actions-row">
           <button class="btn btn-sm" style="background:rgba(255,255,255,0.12); color:#FFF;" onclick="shareCurrentGeneral()">
-            แชร์ทั่วไป
+            <span data-icon="share" data-size="18"></span> แชร์ทั่วไป
           </button>
           <button class="btn btn-line btn-sm" onclick="openLineShareSheet()">
-            แชร์ LINE
+            <span data-icon="share" data-size="18"></span> แชร์ LINE
           </button>
           <button class="btn btn-sm" style="background:rgba(220,38,38,0.22); color:#FCA5A5;" onclick="deleteCurrentPhotoToTrash()">
-            ลบ
+            <span data-icon="trash_empty" data-size="18"></span> ลบ
           </button>
         </div>
       </div>
@@ -202,8 +258,9 @@
       <header class="topbar">
         <div class="topbar-left">
           <button class="icon-btn" onclick="navigateTo('screen-album')" aria-label="ย้อนกลับ">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
+          <span data-icon="map" data-size="28"></span>
           <div>
             <h2 class="topbar-title">แผนที่ภาพรวมอัลบั้ม</h2>
             <p id="map-subtitle" class="topbar-subtitle">แสดงหมุดพิกัดทั้งหมด</p>
@@ -224,7 +281,9 @@
       </div>
 
       <div id="map-empty-state" class="empty-state" style="display:none;">
-        <div class="empty-icon">🗺️</div>
+        <div class="empty-icon">
+          <span data-icon="map" data-size="44"></span>
+        </div>
         <h3 style="margin:0 0 6px 0; color:var(--text-primary);">ยังไม่มีรูปที่มีตำแหน่ง GPS ในอัลบั้มนี้</h3>
         <p style="margin:0; font-size:0.86rem;">เปิดตำแหน่ง GPS ขณะถ่ายรูปเพื่อให้หมุดแสดงบนแผนที่</p>
       </div>
@@ -237,15 +296,16 @@
       <header class="topbar">
         <div class="topbar-left">
           <button class="icon-btn" onclick="navigateTo('screen-home')" aria-label="ย้อนกลับ">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
+          <span data-icon="search" data-size="26"></span>
           <h2 class="topbar-title">ค้นหารูปข้ามอัลบั้ม</h2>
         </div>
       </header>
 
       <main class="scroll-area">
         <div class="search-box">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span class="search-ico" data-icon="search" data-size="20"></span>
           <input id="global-search-input" type="search" class="search-input" placeholder="ค้นหาคอมเมนต์, ที่อยู่, วันที่ (เช่น ตุลาคม, 2569)..." oninput="renderGlobalSearch()" />
         </div>
 
@@ -265,8 +325,9 @@
       <header class="topbar">
         <div class="topbar-left">
           <button class="icon-btn" onclick="navigateTo('screen-home')" aria-label="ย้อนกลับ">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
+          <span id="screen-trash-header-icon" data-icon="trash_full" data-size="28"></span>
           <div>
             <h2 class="topbar-title">ถังขยะ</h2>
             <p class="topbar-subtitle">ลบถาวรอัตโนมัติหลัง 30 วัน</p>
@@ -278,7 +339,9 @@
       <main class="scroll-area">
         <div id="trash-grid" class="photo-grid-3"></div>
         <div id="trash-empty-state" class="empty-state" style="display:none;">
-          <div class="empty-icon">🗑️</div>
+          <div class="empty-icon">
+            <span data-icon="trash_empty" data-size="46"></span>
+          </div>
           <h3 style="margin:0 0 6px 0; color:var(--text-primary);">ถังขยะว่างเปล่า</h3>
           <p style="margin:0; font-size:0.86rem;">รูปที่ถูกลบจะถูกเก็บไว้ที่นี่ 30 วันก่อนลบถาวร</p>
         </div>
@@ -288,7 +351,9 @@
         <button class="btn btn-secondary btn-sm" onclick="toggleSelectAllTrash()">เลือกทั้งหมด</button>
         <div style="display:flex; gap:8px;">
           <button class="btn btn-outline-primary btn-sm" onclick="restoreSelectedTrash()">♻️ กู้คืน</button>
-          <button class="btn btn-danger btn-sm" onclick="confirmDeleteTrashPermanent()">🗑️ ลบถาวร</button>
+          <button class="btn btn-danger btn-sm" onclick="confirmDeleteTrashPermanent()">
+            <span data-icon="trash_empty" data-size="18"></span> ลบถาวร
+          </button>
         </div>
       </div>
     </section>
@@ -300,15 +365,19 @@
       <header class="topbar">
         <div class="topbar-left">
           <button class="icon-btn" onclick="navigateTo('screen-home')" aria-label="ย้อนกลับ">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
+          <span data-icon="backup" data-size="26"></span>
           <h2 class="topbar-title">สำรอง / กู้คืนข้อมูล</h2>
         </div>
       </header>
 
       <main class="scroll-area">
         <div class="action-card">
-          <h3 style="margin:0 0 6px 0; font-size:1.05rem;">💾 สำรองข้อมูลในเครื่อง</h3>
+          <div class="action-card-header">
+            <span data-icon="backup" data-size="32"></span>
+            <h3 style="margin:0; font-size:1.05rem;">สำรองข้อมูลในเครื่อง</h3>
+          </div>
           <p style="margin:0 0 14px 0; font-size:0.86rem; color:var(--text-secondary);">
             ส่งออกรูปภาพ อัลบั้ม พิกัด GPS และคอมเมนต์ทั้งหมดไปยังโฟลเดอร์สำรองบนเครื่องหรือ SD Card
           </p>
@@ -316,7 +385,10 @@
         </div>
 
         <div class="action-card">
-          <h3 style="margin:0 0 6px 0; font-size:1.05rem;">📥 กู้คืนจากโฟลเดอร์สำรอง</h3>
+          <div class="action-card-header">
+            <span data-icon="folder" data-size="32"></span>
+            <h3 style="margin:0; font-size:1.05rem;">กู้คืนจากโฟลเดอร์สำรอง</h3>
+          </div>
           <p style="margin:0 0 14px 0; font-size:0.86rem; color:var(--text-secondary);">
             ระบบจะ <strong>"เพิ่ม"</strong> เฉพาะรูปและอัลบั้มที่ยังไม่มีในเครื่อง <strong>ไม่ทับข้อมูลเดิมที่มีอยู่</strong>
           </p>

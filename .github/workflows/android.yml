@@ -14,12 +14,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: aarch64-linux-android }
       - uses: Swatinem/rust-cache@v2
+      - name: Install persistent signing key (needed so new APK installs over old)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::Missing secret ANDROID_KEYSTORE_B64 - without it every build has a different signature and cannot update the installed app"; exit 1; fi
+          mkdir -p ~/.android
+          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
       - name: Build debug APK (arm64)
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # versionCode must only go up; run_number does. Offset keeps room above any earlier manual build.
+          VC=$((${{ github.run_number }} + 100))
           npm ci
           npm run tauri -- android init --ci
-          npm run tauri -- android build --apk --debug --target aarch64
+          npm run tauri -- android build --apk --debug --target aarch64 --config "{\"bundle\":{\"android\":{\"versionCode\":$VC}}}"
       - uses: actions/upload-artifact@v4
         with:
           name: albumme-gps-debug-apk

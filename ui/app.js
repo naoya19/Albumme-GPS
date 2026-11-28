@@ -1,8 +1,194 @@
 /* ==========================================================================
-   Albumme GPS — Interactive UI Controller & Android WebView Bridge Ready
+   Albumme GPS — Interactive Controller + 3D Skeuomorphic Glassmorphism Icons
    ========================================================================== */
 
-// Native Android Bridge Adapter (Connect your Kotlin/Java @JavascriptInterface here)
+// ==========================================================================
+// 3D SKEUOMORPHIC GLOSSY GLASSMORPHISM ICON LIBRARY (Vector SVG, Offline Ready)
+// ==========================================================================
+const ICONS_3D = {
+  // 1. 3D Royal Blue Glossy GPS Pin
+  gps: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <ellipse cx="32" cy="59" rx="11" ry="3.2" fill="rgba(15,23,42,0.28)"/>
+      <path d="M32 5C19.85 5 10 14.6 10 26.5C10 41.2 28.4 55.2 30.8 57C31.5 57.5 32.5 57.5 33.2 57C35.6 55.2 54 41.2 54 26.5C54 14.6 44.15 5 32 5Z" fill="url(#g-blue-3d)"/>
+      <path d="M32 6.5C20.7 6.5 11.5 15.4 11.5 26.5C11.5 39.8 27.6 52.8 32 56C36.4 52.8 52.5 39.8 52.5 26.5C52.5 15.4 43.3 6.5 32 6.5Z" stroke="rgba(255,255,255,0.55)" stroke-width="1.4"/>
+      <circle cx="32" cy="26" r="11" fill="#0F172A" fill-opacity="0.25"/>
+      <circle cx="32" cy="26" r="9.2" fill="#F8FAFC"/>
+      <circle cx="32" cy="26" r="9.2" stroke="url(#g-metal-rim)" stroke-width="2"/>
+      <path d="M16 18C18.5 11.5 24.8 8 32 8C37.5 8 42.2 10.2 45.5 13.8C41 11.5 35.8 10.8 30.5 11.5C23.5 12.4 19 15.2 16 18Z" fill="url(#g-glass-sheen)"/>
+    </svg>`,
+
+  // 2. 3D Glass Map Overview Icon
+  map: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <rect x="6" y="6" width="52" height="52" rx="14" fill="#F8FAFC" stroke="url(#g-metal-rim)" stroke-width="2"/>
+      <clipPath id="map-clip"><rect x="7" y="7" width="50" height="50" rx="13"/></clipPath>
+      <g clip-path="url(#map-clip)">
+        <path d="M7 7H30V32H7V7Z" fill="#4ADE80"/>
+        <path d="M34 7H57V46L34 30V7Z" fill="#22C55E"/>
+        <circle cx="51" cy="13" r="10" stroke="rgba(255,255,255,0.65)" stroke-width="3.5" fill="none"/>
+        <path d="M7 34L26 42V57H7V34Z" fill="#F472B6"/>
+        <path d="M28 43L57 52V57H28V43Z" fill="#FACC15"/>
+        <rect x="24" y="7" width="8" height="32" fill="url(#g-blue-3d)"/>
+        <path d="M7 28L57 47" stroke="#FFFFFF" stroke-width="6"/>
+      </g>
+      <rect x="7" y="7" width="50" height="25" rx="12" fill="url(#g-glass-sheen)"/>
+      <circle cx="28" cy="39" r="14.5" fill="rgba(15,23,42,0.22)"/>
+      <circle cx="28" cy="38" r="13.5" fill="#FFFFFF" stroke="url(#g-metal-rim)" stroke-width="1.5"/>
+      <circle cx="28" cy="38" r="10.2" fill="url(#g-blue-3d)"/>
+      <path d="M28 31.5L33 43.5L28 41L23 43.5L28 31.5Z" fill="#FFFFFF"/>
+    </svg>`,
+
+  // 3. 3D Translucent Glass Gallery Icon
+  gallery: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <rect x="7" y="13" width="42" height="42" rx="11" fill="url(#g-silver-glass)" stroke="rgba(255,255,255,0.75)" stroke-width="1.5"/>
+      <rect x="14" y="8" width="43" height="43" rx="11" fill="url(#g-blue-glass)" stroke="rgba(255,255,255,0.8)" stroke-width="1.6"/>
+      <clipPath id="gal-clip"><rect x="15" y="9" width="41" height="41" rx="10"/></clipPath>
+      <g clip-path="url(#gal-clip)">
+        <circle cx="34" cy="21" r="5.5" fill="#FFFFFF"/>
+        <path d="M14 40L25 28L35 38L14 50V40Z" fill="#F8FAFC" fill-opacity="0.92"/>
+        <path d="M22 50L41 30L57 45V50H22Z" fill="#1E3A8A" fill-opacity="0.88"/>
+        <path d="M14 8H57V26C43 22 27 25 14 31V8Z" fill="url(#g-glass-sheen)"/>
+      </g>
+    </svg>`,
+
+  // 4. 3D Glossy Share Arrow over Frosted Glass Tile
+  share: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <rect x="7" y="14" width="42" height="42" rx="12" fill="url(#g-silver-glass)" stroke="rgba(255,255,255,0.85)" stroke-width="1.6"/>
+      <path d="M22 46C20.5 31 28.5 22 41 21V13.5C41 11.8 43 10.9 44.3 12L57.5 23.5C58.5 24.4 58.5 25.9 57.5 26.8L44.3 38.3C43 39.4 41 38.5 41 36.8V29.5C32.5 29.8 27 34.5 24.8 46.3C24.5 47.8 22.2 47.6 22 46Z" fill="url(#g-blue-3d)" stroke="rgba(255,255,255,0.75)" stroke-width="1.5"/>
+      <path d="M42.2 14.5L54.2 24.8C47 23.2 35 23.5 26.5 31C29.5 24.5 35.5 22 42.2 21.8V14.5Z" fill="url(#g-glass-sheen)"/>
+    </svg>`,
+
+  // 5A. 3D Smart Glass Trash Can (EMPTY STATE)
+  trash_empty: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <ellipse cx="32" cy="57" rx="15" ry="3.5" fill="rgba(15,23,42,0.22)"/>
+      <path d="M17 13L21 53C21.3 55.5 26.2 57.5 32 57.5C37.8 57.5 42.7 55.5 43 53L47 13H17Z" fill="url(#g-silver-glass)" fill-opacity="0.45" stroke="rgba(255,255,255,0.85)" stroke-width="1.5"/>
+      <path d="M20.5 51L21 54C21.3 56.2 26.2 58 32 58C37.8 58 42.7 56.2 43 54L43.5 51C42.5 53.2 37.6 54.8 32 54.8C26.4 54.8 21.5 53.2 20.5 51Z" fill="url(#g-metal-rim)"/>
+      <ellipse cx="32" cy="13" rx="16.5" ry="4.5" fill="#94A3B8" stroke="url(#g-metal-rim)" stroke-width="2.2"/>
+      <ellipse cx="32" cy="13" rx="14" ry="3" fill="#475569" fill-opacity="0.45"/>
+      <!-- 3D Blue Recycle Emblem -->
+      <path d="M32 25L36.5 32H33.5L32 29.5L30.5 32H27.5L32 25ZM25 36.5L28.5 31L31 32.5L28.5 36.5H31.5L27 41.5L23.5 36.5H25ZM39 36.5H40.5L37 41.5L32.5 36.5H35.5L33 32.5L35.5 31L39 36.5Z" fill="url(#g-blue-3d)"/>
+      <path d="M19 16L22.5 50H26L23 16H19Z" fill="url(#g-glass-sheen)"/>
+    </svg>`,
+
+  // 5B. 3D Smart Glass Trash Can (FULL WITH CRUMPLED PAPER)
+  trash_full: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <ellipse cx="32" cy="57" rx="15" ry="3.5" fill="rgba(15,23,42,0.25)"/>
+      <!-- Crumpled Paper Balls Inside Glass -->
+      <polygon points="21,15 28,9 35,14 42,10 45,18 41,28 43,40 38,51 26,52 21,42 23,28" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+      <polygon points="24,18 32,14 39,21 35,31 26,29" fill="#E2E8F0"/>
+      <polygon points="26,33 36,30 40,42 30,48 23,41" fill="#DBEAFE"/>
+      <polygon points="31,20 41,17 42,27 34,28" fill="#FFFFFF"/>
+      <!-- Translucent Glass Wall Over Paper -->
+      <path d="M17 13L21 53C21.3 55.5 26.2 57.5 32 57.5C37.8 57.5 42.7 55.5 43 53L47 13H17Z" fill="url(#g-silver-glass)" fill-opacity="0.32" stroke="rgba(255,255,255,0.9)" stroke-width="1.6"/>
+      <path d="M20.5 51L21 54C21.3 56.2 26.2 58 32 58C37.8 58 42.7 56.2 43 54L43.5 51C42.5 53.2 37.6 54.8 32 54.8C26.4 54.8 21.5 53.2 20.5 51Z" fill="url(#g-metal-rim)"/>
+      <ellipse cx="32" cy="13" rx="16.5" ry="4.5" fill="none" stroke="url(#g-metal-rim)" stroke-width="2.4"/>
+      <!-- 3D Blue Recycle Emblem -->
+      <path d="M32 25L36.5 32H33.5L32 29.5L30.5 32H27.5L32 25ZM25 36.5L28.5 31L31 32.5L28.5 36.5H31.5L27 41.5L23.5 36.5H25ZM39 36.5H40.5L37 41.5L32.5 36.5H35.5L33 32.5L35.5 31L39 36.5Z" fill="url(#g-blue-3d)"/>
+      <path d="M19 16L22.5 50H26L23 16H19Z" fill="url(#g-glass-sheen)"/>
+    </svg>`,
+
+  // 6. 3D Skeuomorphic Glossy Glass Folder (Frosted Silver Back + Royal Blue Glass Front)
+  folder: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <ellipse cx="32" cy="56" rx="22" ry="3.5" fill="rgba(15,23,42,0.22)"/>
+      <!-- Back Frosted Silver Plate with Tab -->
+      <path d="M9 17C9 13.7 11.7 11 15 11H24.5C26.3 11 28 11.8 29.1 13.2L31.5 16H51C54.3 16 57 18.7 57 22V47C57 50.3 54.3 53 51 53H15C11.7 53 9 50.3 9 47V17Z" fill="url(#g-silver-glass)" stroke="rgba(255,255,255,0.85)" stroke-width="1.6"/>
+      <!-- Front Royal Blue Translucent Glass Pocket -->
+      <path d="M12 24C12 21.2 14.2 19 17 19H53C55.8 19 58 21.2 58 24V47C58 50.3 55.3 53 52 53H16C13.8 53 12 51.2 12 49V24Z" fill="url(#g-blue-glass)" stroke="rgba(255,255,255,0.85)" stroke-width="1.6"/>
+      <!-- Diagonal Specular Glass Reflection -->
+      <path d="M13 20H37L48 52H16C14.3 52 13 50.7 13 49V20Z" fill="url(#g-glass-sheen)"/>
+    </svg>`,
+
+  // 7. 3D Glassmorphism Camera (Frosted Silver Top + Blue Glass Body + Optical Lens)
+  camera: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <ellipse cx="32" cy="56" rx="22" ry="3.5" fill="rgba(15,23,42,0.25)"/>
+      <!-- Shutter Buttons -->
+      <rect x="13" y="11" width="7" height="5" rx="2" fill="url(#g-metal-rim)"/>
+      <rect x="22" y="10" width="8" height="6" rx="2.5" fill="url(#g-blue-3d)" stroke="rgba(255,255,255,0.7)" stroke-width="1"/>
+      <!-- Frosted Silver-Glass Camera Body -->
+      <path d="M8 21C8 17.7 10.7 15 14 15H22L25 11H39L42 15H50C53.3 15 56 17.7 56 21V46C56 49.3 53.3 52 50 52H14C10.7 52 8 49.3 8 46V21Z" fill="url(#g-silver-glass)" stroke="rgba(255,255,255,0.9)" stroke-width="1.6"/>
+      <!-- Royal Blue Glossy Glass Lower Shell -->
+      <rect x="9" y="25" width="46" height="26" rx="7" fill="url(#g-blue-glass)" stroke="rgba(255,255,255,0.65)" stroke-width="1.2"/>
+      <!-- Flash Window -->
+      <rect x="44" y="18" width="8" height="5" rx="1.5" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1"/>
+      <!-- Multi-ring 3D Glass Lens -->
+      <circle cx="33" cy="36" r="14.5" fill="rgba(15,23,42,0.35)"/>
+      <circle cx="33" cy="35" r="13.5" fill="url(#g-metal-rim)" stroke="rgba(255,255,255,0.9)" stroke-width="1.4"/>
+      <circle cx="33" cy="35" r="10.5" fill="url(#g-blue-3d)"/>
+      <circle cx="33" cy="35" r="8" fill="url(#g-lens-glass)" stroke="#93C5FD" stroke-width="1.2"/>
+      <!-- Lens Optical Reflections -->
+      <ellipse cx="30" cy="31.5" rx="3.2" ry="1.8" transform="rotate(-28 30 31.5)" fill="#FFFFFF" fill-opacity="0.82"/>
+      <circle cx="36.5" cy="38.5" r="1.4" fill="#38BDF8" fill-opacity="0.85"/>
+    </svg>`,
+
+  // 8. 3D Luxury Blue Glass & Silver Fountain Pen (Replaces Pencil)
+  pen: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <g transform="rotate(42 32 32)">
+        <!-- Cap & Barrel in Translucent Royal Blue Glass -->
+        <rect x="25" y="6" width="14" height="22" rx="5" fill="url(#g-blue-glass)" stroke="rgba(255,255,255,0.85)" stroke-width="1.4"/>
+        <!-- Silver Metallic Clip -->
+        <rect x="36" y="9" width="3.2" height="15" rx="1.6" fill="url(#g-metal-rim)"/>
+        <!-- Center Silver Rings -->
+        <rect x="24.5" y="27" width="15" height="4.5" rx="1.5" fill="url(#g-metal-rim)"/>
+        <!-- Lower Barrel -->
+        <rect x="26" y="31.5" width="12" height="12" rx="2" fill="url(#g-blue-glass)" stroke="rgba(255,255,255,0.75)" stroke-width="1.2"/>
+        <!-- Grip Ring -->
+        <rect x="26.5" y="43" width="11" height="3.5" rx="1" fill="url(#g-metal-rim)"/>
+        <!-- Silver Fountain Pen Nib -->
+        <path d="M27.5 46.5H36.5L35 54L32 59.5L29 54L27.5 46.5Z" fill="url(#g-metal-rim)" stroke="#64748B" stroke-width="0.9"/>
+        <line x1="32" y1="52" x2="32" y2="59" stroke="#334155" stroke-width="1.1"/>
+        <circle cx="32" cy="51.5" r="1.2" fill="#1E3A8A"/>
+        <!-- Specular Highlight along Barrel -->
+        <rect x="28" y="8" width="2.8" height="33" rx="1.4" fill="url(#g-glass-sheen)"/>
+      </g>
+    </svg>`,
+
+  // 9. 3D Glossy Search Magnifier
+  search: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <path d="M40 40L54 54" stroke="url(#g-blue-3d)" stroke-width="7.5" stroke-linecap="round"/>
+      <path d="M40 40L54 54" stroke="rgba(255,255,255,0.45)" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="27" cy="27" r="17" fill="url(#g-blue-glass)" fill-opacity="0.32" stroke="url(#g-metal-rim)" stroke-width="4.5"/>
+      <circle cx="27" cy="27" r="14.5" stroke="url(#g-blue-3d)" stroke-width="2"/>
+      <path d="M17 21C19 16 23.5 13.5 29 14C24.5 15.5 20.5 18.5 18.5 23.5L17 21Z" fill="#FFFFFF" fill-opacity="0.85"/>
+    </svg>`,
+
+  // 10. 3D Glossy Backup / Save Drive
+  backup: `
+    <svg viewBox="0 0 64 64" fill="none">
+      <path d="M11 15C11 11.7 13.7 9 17 9H43L53 19V49C53 52.3 50.3 55 47 55H17C13.7 55 11 52.3 11 49V15Z" fill="url(#g-blue-glass)" stroke="rgba(255,255,255,0.85)" stroke-width="1.6"/>
+      <rect x="19" y="9" width="21" height="14" rx="2.5" fill="url(#g-metal-rim)"/>
+      <rect x="33" y="11.5" width="4.5" height="9" rx="1" fill="#1E3A8A"/>
+      <rect x="18" y="32" width="28" height="23" rx="3" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+      <line x1="23" y1="39" x2="41" y2="39" stroke="#3B82F6" stroke-width="2.4" stroke-linecap="round"/>
+      <line x1="23" y1="45" x2="36" y2="45" stroke="#94A3B8" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M12 10H42L52 20V28C38 23 23 25 12 31V10Z" fill="url(#g-glass-sheen)"/>
+    </svg>`
+};
+
+function renderIconHtml(name, size = 24) {
+  const svg = ICONS_3D[name] || ICONS_3D.gps;
+  return `<span class="ico-3d" style="width:${size}px; height:${size}px;">${svg}</span>`;
+}
+
+function hydrateStaticIcons() {
+  document.querySelectorAll('[data-icon]').forEach(el => {
+    const name = el.getAttribute('data-icon');
+    const size = parseInt(el.getAttribute('data-size') || '24', 10);
+    el.innerHTML = renderIconHtml(name, size);
+  });
+}
+
+// ==========================================================================
+// Native Android Bridge Adapter (Connect Kotlin @JavascriptInterface here)
+// ==========================================================================
 const AndroidBridge = {
   takePhoto: (albumId) => {
     if (nativeNotReady()) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
@@ -46,6 +232,7 @@ const AndroidBridge = {
   }
 };
 
+// ==========================================================================
 // Native storage (Tauri + Rust core). In a plain browser `__TAURI__` is missing,
 // so the sample data below stays in memory and the UI works as a demo.
 const tauri = window.__TAURI__;
@@ -74,7 +261,25 @@ async function native(cmd, args = {}) {
   }
 }
 
-// Sample Initial Data (Thai Buddhist Era Dates)
+// Theme: saved choice wins, otherwise follow the phone's setting
+function applyTheme(t) {
+  document.body.dataset.theme = t;
+  const i = document.getElementById('theme-ico');
+  if (i) i.textContent = t === 'dark' ? '☀️' : '🌙';
+}
+function toggleTheme() {
+  const t = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(t);
+  try { localStorage.setItem('albumme_theme', t); } catch (_) {}
+}
+function initTheme() {
+  let t = null;
+  try { t = localStorage.getItem('albumme_theme'); } catch (_) {}
+  applyTheme(t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+}
+
+// Application State & Sample Thai Buddhist Era Data
+// ==========================================================================
 const state = {
   currentScreen: 'screen-home',
   currentAlbumId: null,
@@ -91,7 +296,7 @@ const state = {
     { id: 'alb-1-sub1', parentId: 'alb-1', name: 'ช่วง กม.16+650 ถึง 25+000', createdAt: '15 ต.ค. 2569' },
     { id: 'alb-1-sub2', parentId: 'alb-1', name: 'จุดติดตั้งตู้ควบคุมไฟ', createdAt: '16 ต.ค. 2569' },
     { id: 'alb-2', parentId: null, name: 'ตีเส้นจราจร นพ.3013', createdAt: '02 พ.ย. 2569' },
-    { id: 'alb-3', parentId: null, name: 'อัลบั้มเปล่า (ทดสอบไอคอนปก)', createdAt: '27 พ.ย. 2569' }
+    { id: 'alb-3', parentId: null, name: 'อัลบั้มใหม่ (ยังไม่มีรูป)', createdAt: '28 พ.ย. 2569' }
   ],
 
   photos: [
@@ -158,11 +363,28 @@ const state = {
   ]
 };
 
-// Navigation Helper
+function updateSmartTrashIcons() {
+  const trashCount = state.photos.filter(p => p.inTrash).length;
+  const iconType = trashCount > 0 ? 'trash_full' : 'trash_empty';
+
+  const homeTrashEl = document.getElementById('home-trash-icon');
+  if (homeTrashEl) homeTrashEl.innerHTML = renderIconHtml(iconType, 25);
+
+  const screenTrashEl = document.getElementById('screen-trash-header-icon');
+  if (screenTrashEl) screenTrashEl.innerHTML = renderIconHtml(iconType, 28);
+
+  const badge = document.getElementById('trash-badge');
+  if (badge) {
+    badge.style.display = trashCount > 0 ? 'flex' : 'none';
+    badge.textContent = trashCount;
+  }
+}
+
 function navigateTo(screenId) {
   document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
   document.getElementById(screenId).classList.add('active');
   state.currentScreen = screenId;
+  updateSmartTrashIcons();
 
   if (screenId === 'screen-home') renderHome();
   if (screenId === 'screen-album') renderAlbumDetail();
@@ -174,13 +396,9 @@ function navigateTo(screenId) {
 // SCREEN A: Home (Top-level Albums)
 // ==========================================================================
 function renderHome() {
+  updateSmartTrashIcons();
   const query = document.getElementById('album-search-input').value.trim().toLowerCase();
   const topAlbums = state.albums.filter(a => a.parentId === null && a.name.toLowerCase().includes(query));
-
-  const trashCount = state.photos.filter(p => p.inTrash).length;
-  const badge = document.getElementById('trash-badge');
-  badge.style.display = trashCount > 0 ? 'flex' : 'none';
-  badge.textContent = trashCount;
 
   const listEl = document.getElementById('album-list-container');
   const emptyEl = document.getElementById('home-empty-state');
@@ -199,8 +417,8 @@ function renderHome() {
     const latestPhoto = albumPhotos[0];
 
     const coverHtml = latestPhoto
-      ? `<img src="${latestPhoto.src}" alt="${alb.name}" loading="lazy" />`
-      : `<span style="font-size:26px;">📷</span>`;
+      ? `<img src="${latestPhoto.src}" alt="${escapeHtml(alb.name)}" loading="lazy" />`
+      : renderIconHtml('camera', 38);
 
     const subText = subAlbums.length > 0 ? ` • ${subAlbums.length} อัลบั้มย่อย` : '';
 
@@ -246,7 +464,6 @@ function renderAlbumDetail() {
 
   document.getElementById('album-view-title').textContent = album.name;
 
-  // Sub-albums (Allowed only if current album is top-level: parentId === null)
   const subWrapper = document.getElementById('subalbums-wrapper');
   const subBtn = document.getElementById('btn-new-subalbum');
   if (album.parentId === null) {
@@ -258,7 +475,7 @@ function renderAlbumDetail() {
       const count = state.photos.filter(p => !p.inTrash && p.albumId === s.id).length;
       return `
         <div class="subalbum-chip" onclick="openAlbum('${s.id}')" oncontextmenu="event.preventDefault(); openAlbumContextMenu('${s.id}')">
-          <div class="subalbum-icon">📁</div>
+          <div class="subalbum-icon">${renderIconHtml('folder', 26)}</div>
           <div class="subalbum-text">
             <div class="subalbum-title">${escapeHtml(s.name)}</div>
             <div class="subalbum-count tabular-nums">${count} รูป</div>
@@ -272,16 +489,14 @@ function renderAlbumDetail() {
     subBtn.style.display = 'none';
   }
 
-  // Photos in this album
   const photos = state.photos.filter(p => !p.inTrash && p.albumId === album.id);
   document.getElementById('album-view-subtitle').textContent = `${photos.length} รูปในอัลบั้มนี้`;
   document.getElementById('album-photo-count-label').textContent = `${photos.length} รูป`;
 
-  // Toggle Multi-select UI
   document.getElementById('btn-toggle-select').textContent = state.multiSelectMode ? 'ยกเลิก' : 'เลือก';
   document.getElementById('album-fab-dock').style.display = state.multiSelectMode ? 'none' : 'flex';
   document.getElementById('album-select-dock').style.display = state.multiSelectMode ? 'flex' : 'none';
-  document.getElementById('btn-share-selected').textContent = `แชร์ (${state.selectedPhotoIds.size})`;
+  document.getElementById('btn-share-selected').innerHTML = `${renderIconHtml('share', 18)} แชร์ (${state.selectedPhotoIds.size})`;
 
   const groupedEl = document.getElementById('album-photos-grouped');
   const emptyEl = document.getElementById('album-empty-state');
@@ -294,7 +509,6 @@ function renderAlbumDetail() {
 
   emptyEl.style.display = 'none';
 
-  // Group photos by dateLabel
   const groups = {};
   photos.forEach(p => {
     if (!groups[p.dateLabel]) groups[p.dateLabel] = [];
@@ -317,7 +531,7 @@ function renderAlbumDetail() {
 function renderPhotoTile(photo, contextList) {
   const isSelected = state.selectedPhotoIds.has(photo.id);
   const gpsBadge = (photo.lat !== null && photo.lng !== null)
-    ? `<div class="gps-pin-badge"><span class="dot"></span>📍</div>`
+    ? `<div class="gps-pin-badge">${renderIconHtml('gps', 15)}</div>`
     : '';
   const checkOverlay = state.multiSelectMode
     ? `<div class="select-check">${isSelected ? '✓' : ''}</div>`
@@ -343,21 +557,15 @@ function toggleMultiSelect() {
 }
 
 function togglePhotoSelection(photoId) {
-  if (state.selectedPhotoIds.has(photoId)) {
-    state.selectedPhotoIds.delete(photoId);
-  } else {
-    state.selectedPhotoIds.add(photoId);
-  }
+  if (state.selectedPhotoIds.has(photoId)) state.selectedPhotoIds.delete(photoId);
+  else state.selectedPhotoIds.add(photoId);
   renderAlbumDetail();
 }
 
 function selectAllInAlbum() {
   const photos = state.photos.filter(p => !p.inTrash && p.albumId === state.currentAlbumId);
-  if (state.selectedPhotoIds.size === photos.length) {
-    state.selectedPhotoIds.clear();
-  } else {
-    photos.forEach(p => state.selectedPhotoIds.add(p.id));
-  }
+  if (state.selectedPhotoIds.size === photos.length) state.selectedPhotoIds.clear();
+  else photos.forEach(p => state.selectedPhotoIds.add(p.id));
   renderAlbumDetail();
 }
 
@@ -370,6 +578,7 @@ function moveSelectedToTrash() {
   const count = state.selectedPhotoIds.size;
   state.selectedPhotoIds.clear();
   state.multiSelectMode = false;
+  updateSmartTrashIcons();
   renderAlbumDetail();
   showToast(`ย้าย ${count} รูปไปถังขยะแล้ว`);
 }
@@ -398,14 +607,14 @@ function simulateAddPhoto(albumId, withGps) {
   state.photos.unshift({
     id: newId,
     albumId: albumId,
-    dateLabel: '27 พฤศจิกายน 2569',
-    timeLabel: '18:30 น.',
-    lat: withGps ? 13.756331 : null,
-    lng: withGps ? 100.501762 : null,
-    address: withGps ? 'หน้างานตรวจรับจุดใหม่ กรุงเทพฯ' : '',
+    dateLabel: '28 พฤศจิกายน 2569',
+    timeLabel: '13:45 น.',
+    lat: withGps ? 13.794900 : null,
+    lng: withGps ? 100.322500 : null,
+    address: withGps ? 'ศาลายา อ.พุทธมณฑล จ.นครปฐม' : '',
     comment: '',
     inTrash: false,
-    src: 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="${withGps ? '#0D9488' : '#64748B'}"/><text x="50%" y="50%" fill="#FFF" font-family="sans-serif" font-size="20" text-anchor="middle">${withGps ? 'รูปถ่ายใหม่ + GPS' : 'รูปนำเข้าจากคลัง'}</text></svg>`)
+    src: 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="${withGps ? '#1D4ED8' : '#475569'}"/><text x="50%" y="50%" fill="#FFF" font-family="sans-serif" font-size="20" text-anchor="middle">${withGps ? 'รูปถ่ายใหม่ + GPS' : 'รูปนำเข้าจากคลัง'}</text></svg>`)
   });
   renderAlbumDetail();
   showToast(withGps ? 'บันทึกภาพพร้อมพิกัด GPS แล้ว' : 'เพิ่มรูปจาก Gallery แล้ว');
@@ -437,12 +646,15 @@ function renderViewer() {
 
   const gpsTextEl = document.getElementById('viewer-gps-text');
   const gmapsBtn = document.getElementById('btn-open-gmaps');
+  const gpsIconEl = document.getElementById('viewer-gps-icon');
 
   if (photo.lat !== null && photo.lng !== null) {
-    gpsTextEl.textContent = `📍 ${photo.address || `${photo.lat.toFixed(6)}, ${photo.lng.toFixed(6)}`}`;
+    gpsIconEl.style.opacity = '1';
+    gpsTextEl.textContent = photo.address || `${photo.lat.toFixed(6)}, ${photo.lng.toFixed(6)}`;
     gpsTextEl.style.color = '#F8FAFC';
     gmapsBtn.style.display = 'inline-flex';
   } else {
+    gpsIconEl.style.opacity = '0.35';
     gpsTextEl.textContent = 'ไม่มีข้อมูลตำแหน่ง GPS สำหรับรูปนี้';
     gpsTextEl.style.color = '#94A3B8';
     gmapsBtn.style.display = 'none';
@@ -497,20 +709,20 @@ function openLineShareSheet() {
   if (!photo) return;
   const hasGps = photo.lat !== null && photo.lng !== null;
   const mapsLink = hasGps ? `https://maps.google.com/?q=${photo.lat},${photo.lng}` : '(ไม่มีพิกัด GPS)';
-  const textPayload = `${photo.comment || 'รูปถ่ายหน้างาน'}
-📍 ${photo.address || ''}
-${mapsLink}`.trim();
+  const textPayload = `${photo.comment || 'รูปถ่ายหน้างาน'}\n${photo.address || ''}\n${mapsLink}`.trim();
 
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title">แชร์เข้า LINE</h3>
+    <h3 class="modal-title">${renderIconHtml('share', 24)} แชร์เข้า LINE</h3>
     <p style="font-size:0.86rem; color:var(--text-secondary); margin:0 0 12px 0;">เลือกรูปแบบการส่งข้อมูลเข้าห้องแชท LINE</p>
     <div style="display:flex; flex-direction:column; gap:10px;">
       <button class="btn btn-secondary" style="width:100%; justify-content:flex-start;" onclick="closeModal(); AndroidBridge.shareLine('${photo.id}', 'image_only', '')">
-        🖼️ ส่งเฉพาะรูปภาพ
+        ${renderIconHtml('gallery', 24)}
+        <span>ส่งเฉพาะรูปภาพ</span>
       </button>
       <button class="btn btn-line" style="width:100%; justify-content:flex-start;" onclick="closeModal(); AndroidBridge.shareLine('${photo.id}', 'with_gps', ${JSON.stringify(textPayload).replace(/"/g, '&quot;')})">
-        📍 ส่งรูป + คอมเมนต์ + ลิงก์ตำแหน่ง
+        ${renderIconHtml('gps', 24)}
+        <span>ส่งรูป + คอมเมนต์ + ลิงก์ตำแหน่ง</span>
       </button>
     </div>
   `);
@@ -522,6 +734,7 @@ function deleteCurrentPhotoToTrash() {
   photo.inTrash = true;
   native('trash', { ids: [photo.id] });
   state.viewerPhotoIds.splice(state.viewerIndex, 1);
+  updateSmartTrashIcons();
   showToast('ย้ายรูปไปถังขยะแล้ว');
   if (state.viewerPhotoIds.length === 0) {
     closeViewer();
@@ -560,18 +773,23 @@ function openAlbumMap() {
 
   if (typeof L !== 'undefined') {
     setTimeout(() => {
-      if (state.leafletMap) {
-        state.leafletMap.remove();
-      }
+      if (state.leafletMap) state.leafletMap.remove();
       state.leafletMap = L.map('leaflet-map');
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '© OpenStreetMap'
       }).addTo(state.leafletMap);
 
       const bounds = [];
+      const customPinIcon = L.divIcon({
+        html: renderIconHtml('gps', 34),
+        className: '',
+        iconSize: [34, 34],
+        iconAnchor: [17, 32]
+      });
+
       geoPhotos.forEach(p => {
         bounds.push([p.lat, p.lng]);
-        const marker = L.marker([p.lat, p.lng]).addTo(state.leafletMap);
+        const marker = L.marker([p.lat, p.lng], { icon: customPinIcon }).addTo(state.leafletMap);
         marker.on('click', () => selectMapPin(p));
       });
       state.leafletMap.fitBounds(bounds, { padding: [45, 45], maxZoom: 16 });
@@ -634,6 +852,7 @@ function renderGlobalSearch() {
 // SCREEN F: Trash
 // ==========================================================================
 function renderTrash() {
+  updateSmartTrashIcons();
   const trashed = state.photos.filter(p => p.inTrash);
   const grid = document.getElementById('trash-grid');
   const empty = document.getElementById('trash-empty-state');
@@ -694,7 +913,7 @@ function confirmDeleteTrashPermanent() {
   if (state.selectedTrashIds.size === 0) return showToast('กรุณาเลือกรูปที่จะลบถาวร');
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title" style="color:var(--danger);">ยืนยันการลบถาวร?</h3>
+    <h3 class="modal-title" style="color:var(--danger);">${renderIconHtml('trash_full', 24)} ยืนยันการลบถาวร?</h3>
     <p style="font-size:0.9rem; color:var(--text-secondary);">รูปที่เลือกจำนวน ${state.selectedTrashIds.size} รูปจะถูกลบออกจากเครื่องถาวร ไม่สามารถกู้คืนได้</p>
     <div class="modal-btn-row">
       <button class="btn btn-secondary" onclick="closeModal()">ยกเลิก</button>
@@ -715,7 +934,7 @@ function executeDeleteTrashPermanent() {
 function confirmEmptyTrash() {
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title" style="color:var(--danger);">ล้างถังขยะทั้งหมด?</h3>
+    <h3 class="modal-title" style="color:var(--danger);">${renderIconHtml('trash_full', 24)} ล้างถังขยะทั้งหมด?</h3>
     <p style="font-size:0.9rem; color:var(--text-secondary);">รูปทั้งหมดในถังขยะจะถูกลบถาวรทันทีและไม่สามารถย้อนกลับได้</p>
     <div class="modal-btn-row">
       <button class="btn btn-secondary" onclick="closeModal()">ยกเลิก</button>
@@ -764,13 +983,13 @@ function runProgressTask(label, total, doneSummary) {
 }
 
 // ==========================================================================
-// SCREEN H: General Modals (Create, Rename, Move, Confirm, Permission Error)
+// SCREEN H: General Modals (Create, Rename with 3D Fountain Pen, Move, Delete)
 // ==========================================================================
 function openCreateAlbumModal(parentId) {
   const title = parentId ? 'สร้างอัลบั้มย่อยใหม่' : 'สร้างอัลบั้มใหม่';
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title">${title}</h3>
+    <h3 class="modal-title">${renderIconHtml('folder', 26)} ${title}</h3>
     <input id="new-album-name-input" class="modal-input" type="text" placeholder="ระบุชื่ออัลบั้ม..." autofocus />
     <div class="modal-btn-row">
       <button class="btn btn-secondary" onclick="closeModal()">ยกเลิก</button>
@@ -787,7 +1006,7 @@ function confirmCreateAlbum(parentId) {
     id: 'alb-' + Date.now(),
     parentId: parentId,
     name: name,
-    createdAt: '27 พ.ย. 2569'
+    createdAt: '28 พ.ย. 2569'
   });
   closeModal();
   if (parentId) renderAlbumDetail();
@@ -801,13 +1020,15 @@ function openAlbumContextMenu(albumId) {
   if (!alb) return;
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title">${escapeHtml(alb.name)}</h3>
+    <h3 class="modal-title">${renderIconHtml('folder', 26)} ${escapeHtml(alb.name)}</h3>
     <div style="display:flex; flex-direction:column; gap:10px; margin-top:12px;">
       <button class="btn btn-secondary" style="width:100%; justify-content:flex-start;" onclick="openRenameAlbumModal('${alb.id}')">
-        ✏️ เปลี่ยนชื่ออัลบั้ม
+        ${renderIconHtml('pen', 24)}
+        <span>เปลี่ยนชื่ออัลบั้ม</span>
       </button>
       <button class="btn btn-danger-soft" style="width:100%; justify-content:flex-start;" onclick="confirmDeleteAlbum('${alb.id}')">
-        🗑️ ลบอัลบั้ม (พร้อมอัลบั้มย่อยและรูปข้างใน)
+        ${renderIconHtml('trash_empty', 24)}
+        <span>ลบอัลบั้ม (พร้อมอัลบั้มย่อยและรูปข้างใน)</span>
       </button>
     </div>
   `);
@@ -817,7 +1038,7 @@ function openRenameAlbumModal(albumId) {
   const alb = state.albums.find(a => a.id === albumId);
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title">เปลี่ยนชื่ออัลบั้ม</h3>
+    <h3 class="modal-title">${renderIconHtml('pen', 26)} เปลี่ยนชื่ออัลบั้ม</h3>
     <input id="rename-album-input" class="modal-input" type="text" value="${escapeHtml(alb.name)}" />
     <div class="modal-btn-row">
       <button class="btn btn-secondary" onclick="closeModal()">ยกเลิก</button>
@@ -842,7 +1063,7 @@ function confirmDeleteAlbum(albumId) {
   const alb = state.albums.find(a => a.id === albumId);
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title" style="color:var(--danger);">ลบอัลบั้ม "${escapeHtml(alb.name)}"?</h3>
+    <h3 class="modal-title" style="color:var(--danger);">${renderIconHtml('trash_full', 24)} ลบอัลบั้ม "${escapeHtml(alb.name)}"?</h3>
     <p style="font-size:0.88rem; color:var(--text-secondary);">อัลบั้มย่อยและรูปภาพทั้งหมดภายในอัลบั้มนี้จะถูกลบไปด้วย</p>
     <div class="modal-btn-row">
       <button class="btn btn-secondary" onclick="closeModal()">ยกเลิก</button>
@@ -868,11 +1089,13 @@ function openMoveModal() {
   const targets = state.albums.filter(a => a.id !== state.currentAlbumId);
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title">ย้าย ${state.selectedPhotoIds.size} รูปไปยังอัลบั้ม</h3>
+    <h3 class="modal-title">${renderIconHtml('folder', 26)} ย้าย ${state.selectedPhotoIds.size} รูปไปยังอัลบั้ม</h3>
     <div style="display:flex; flex-direction:column; gap:8px; max-height:50vh; overflow-y:auto; margin-top:10px;">
       ${targets.map(t => `
         <button class="btn btn-secondary" style="width:100%; justify-content:flex-start;" onclick="executeMovePhotos('${t.id}')">
-          ${t.parentId ? '↳ 📁' : '📂'} ${escapeHtml(t.name)}
+          ${t.parentId ? '<span style="opacity:0.6;">↳</span>' : ''}
+          ${renderIconHtml('folder', 22)}
+          <span>${escapeHtml(t.name)}</span>
         </button>
       `).join('')}
     </div>
@@ -895,7 +1118,7 @@ function executeMovePhotos(targetAlbumId) {
 function showPermissionErrorModal(permissionType) {
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title">ไม่ได้รับอนุญาตเข้าถึง${permissionType}</h3>
+    <h3 class="modal-title">${renderIconHtml('gps', 24)} ไม่ได้รับอนุญาตเข้าถึง${permissionType}</h3>
     <p style="font-size:0.88rem; color:var(--text-secondary);">กรุณาเปิดสิทธิ์${permissionType}ในการตั้งค่าของแอป Android เพื่อใช้งานฟีเจอร์นี้</p>
     <div class="modal-btn-row">
       <button class="btn btn-secondary" onclick="closeModal()">ปิด</button>
@@ -937,6 +1160,8 @@ function escapeHtml(str) {
 
 // Initialize App
 document.addEventListener('DOMContentLoaded', () => {
+  initTheme();
+  hydrateStaticIcons();
   if (tauri) { state.albums = []; state.photos = []; }
   renderHome();
   native('load');
