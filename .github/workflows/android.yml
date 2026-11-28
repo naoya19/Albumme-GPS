@@ -28,6 +28,7 @@ jobs:
           VC=$((${{ github.run_number }} + 100))
           npm ci
           npm run tauri -- android init --ci
+          python3 android-overlay/apply.py
           npm run tauri -- android build --apk --debug --target aarch64 --config "{\"bundle\":{\"android\":{\"versionCode\":$VC}}}"
       - uses: actions/upload-artifact@v4
         with:

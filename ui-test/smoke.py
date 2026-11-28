@@ -14,7 +14,7 @@ def camel(s):
 commands = {}
 for m in re.finditer(r"#\[tauri::command\]\s*fn (\w+)\(app: State<App>(.*?)\) ->", src, re.S):
     commands[m.group(1)] = {camel(p.split(":")[0].strip()) for p in m.group(2).split(",") if ":" in p}
-assert len(commands) == 11, commands
+assert len(commands) == 12, commands
 
 init = """
 window.__calls = [];
@@ -61,10 +61,21 @@ with sync_playwright() as p:
     page.click("#modal-backdrop >> text=ล้างทั้งหมด"); page.wait_for_timeout(300)
     ev(f"openAlbumContextMenu('{top['id']}')"); ev(f"executeDeleteAlbum('{top['id']}')"); page.wait_for_timeout(300)
     ev("takePhoto = null; AndroidBridge.takePhoto('x')")
+    # Kotlin layer present: results are drained and sent to Rust import_photo, share stays honest
+    ev("""window.AndroidNative = { takePhoto(a){ window.__took = a }, drain(){ return JSON.stringify([
+        {albumId:'%s', kind:'camera', items:[{path:'/tmp/a.jpg', lat:13.8, lng:100.5, address:'ถ.พหลโยธิน'}]},
+        {albumId:'%s', kind:'gallery', items:[{path:'/tmp/b.jpg'}], skipped:0}]) } }""" % (top['id'], top['id']))
+    ev("AndroidBridge.takePhoto('alb1')"); check(page.evaluate("window.__took") == "alb1", "takePhoto reaches Kotlin bridge")
+    ev("AndroidBridge.shareGeneral(['x'])")
+    check("ระบบแชร์" not in page.evaluate("document.getElementById('toast').textContent"), "share does not fake success while native share is missing")
+    ev("drainNative()"); page.wait_for_timeout(300)
+    imp = [a for c, a in page.evaluate("window.__calls") if c == "import_photo"]
+    check(len(imp) == 2 and imp[0] == {"albumId": top['id'], "src": "/tmp/a.jpg", "lat": 13.8, "lng": 100.5, "address": "ถ.พหลโยธิน"}, f"camera result -> import_photo {imp[:1]}")
+    check(imp[1]["lat"] is None and imp[1]["address"] is None, "gallery photo without EXIF has no GPS")
 
     calls = page.evaluate("window.__calls")
     seen = {c for c, _ in calls}
-    for cmd in ["create_album", "rename_album", "move_photos", "trash", "restore", "delete_forever", "set_comment", "empty_trash", "delete_album"]:
+    for cmd in ["create_album", "rename_album", "move_photos", "trash", "restore", "delete_forever", "set_comment", "empty_trash", "delete_album", "import_photo"]:
         check(cmd in seen, f"UI sent {cmd}")
     for cmd, args in calls:
         check(cmd in commands and set(args) == commands[cmd], f"{cmd}{sorted(args)} matches Rust params {sorted(commands.get(cmd, []))}")

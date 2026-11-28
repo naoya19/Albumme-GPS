@@ -191,7 +191,7 @@ function hydrateStaticIcons() {
 // ==========================================================================
 const AndroidBridge = {
   takePhoto: (albumId) => {
-    if (nativeNotReady()) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
+    if (nativeNotReady('takePhoto')) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
     if (window.AndroidNative && window.AndroidNative.takePhoto) {
       window.AndroidNative.takePhoto(albumId);
     } else {
@@ -199,7 +199,7 @@ const AndroidBridge = {
     }
   },
   pickGallery: (albumId) => {
-    if (nativeNotReady()) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
+    if (nativeNotReady('pickGallery')) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
     if (window.AndroidNative && window.AndroidNative.pickGallery) {
       window.AndroidNative.pickGallery(albumId);
     } else {
@@ -207,7 +207,7 @@ const AndroidBridge = {
     }
   },
   shareGeneral: (photoIds) => {
-    if (nativeNotReady()) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
+    if (nativeNotReady('shareGeneral')) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
     if (window.AndroidNative && window.AndroidNative.shareGeneral) {
       window.AndroidNative.shareGeneral(JSON.stringify(photoIds));
     } else {
@@ -215,7 +215,7 @@ const AndroidBridge = {
     }
   },
   shareLine: (photoId, mode, textPayload) => {
-    if (nativeNotReady()) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
+    if (nativeNotReady('shareLine')) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
     if (window.AndroidNative && window.AndroidNative.shareLine) {
       window.AndroidNative.shareLine(photoId, mode, textPayload);
     } else {
@@ -236,7 +236,7 @@ const AndroidBridge = {
 // Native storage (Tauri + Rust core). In a plain browser `__TAURI__` is missing,
 // so the sample data below stays in memory and the UI works as a demo.
 const tauri = window.__TAURI__;
-const nativeNotReady = () => tauri && !window.AndroidNative;
+const nativeNotReady = (method) => tauri && !(window.AndroidNative && window.AndroidNative[method]);
 
 function rerender() {
   const fn = { 'screen-home': renderHome, 'screen-album': renderAlbumDetail, 'screen-trash': renderTrash, 'screen-search': renderGlobalSearch }[state.currentScreen];
@@ -277,6 +277,31 @@ function initTheme() {
   try { t = localStorage.getItem('albumme_theme'); } catch (_) {}
   applyTheme(t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 }
+
+// Results from the Kotlin camera/gallery layer (see android-overlay/AlbummeNative.kt).
+// Each item is a temp file; Rust moves it into app storage and records it.
+async function handleNativePhotos(r) {
+  let added = 0, gps = 0;
+  for (const it of r.items || []) {
+    if (!tauri) break;
+    try {
+      applySnapshot(await tauri.core.invoke('import_photo', {
+        albumId: r.albumId, src: it.path, lat: it.lat ?? null, lng: it.lng ?? null, address: it.address ?? null,
+      }));
+      added++;
+      if (it.lat != null) gps++;
+    } catch (e) { showToast(String(e)); }
+  }
+  if (!added) return;
+  if (r.kind === 'camera') showToast(gps ? 'บันทึกภาพพร้อมพิกัด GPS แล้ว' : 'บันทึกภาพแล้ว แต่ยังไม่ได้พิกัด GPS (เปิด GPS/อนุญาตตำแหน่งแล้วลองใหม่)');
+  else showToast(`เพิ่ม ${added} รูปจาก Gallery แล้ว` + (gps ? '' : ' (รูปที่ไม่มีพิกัดในไฟล์จะไม่มี GPS)') + (r.skipped ? ` • ข้าม ${r.skipped} รูปที่อ่านไม่ได้` : ''));
+}
+window.drainNative = async () => {
+  if (!(window.AndroidNative && window.AndroidNative.drain)) return;
+  let list = [];
+  try { list = JSON.parse(window.AndroidNative.drain()); } catch (_) {}
+  for (const r of list) await handleNativePhotos(r);
+};
 
 // Application State & Sample Thai Buddhist Era Data
 // ==========================================================================
@@ -978,12 +1003,12 @@ function confirmEmptyTrash() {
 // SCREEN G: Backup & Restore Simulation
 // ==========================================================================
 function startBackupSimulation() {
-  if (nativeNotReady()) return showToast('สำรองข้อมูลจะเพิ่มในขั้นถัดไป');
+  if (tauri) return showToast('สำรองข้อมูลจะเพิ่มในขั้นถัดไป');
   runProgressTask('กำลังสำรองรูป', 40, 'สำรองข้อมูลครบ 40/40 รายการเรียบร้อยแล้ว');
 }
 
 function startRestoreSimulation() {
-  if (nativeNotReady()) return showToast('กู้คืนข้อมูลจะเพิ่มในขั้นถัดไป');
+  if (tauri) return showToast('กู้คืนข้อมูลจะเพิ่มในขั้นถัดไป');
   runProgressTask('กำลังกู้คืนรูปใหม่', 25, 'กู้คืนสำเร็จ: เพิ่มใหม่ 6 รายการ (ข้ามรายการที่มีอยู่แล้ว 19 รายการ)');
 }
 
@@ -1197,5 +1222,5 @@ document.addEventListener('DOMContentLoaded', () => {
   hydrateStaticIcons();
   if (tauri) { state.albums = []; state.photos = []; }
   renderHome();
-  native('load');
+  native('load').then(() => window.drainNative());
 });

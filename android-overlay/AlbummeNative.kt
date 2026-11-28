@@ -1,0 +1,188 @@
+package __PKG__
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Address
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.media.ExifInterface
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** Own provider so we never clash with the file provider Tauri generates. */
+class AlbummeFileProvider : FileProvider()
+
+/**
+ * Camera, GPS and Gallery for the web UI. Kotlin only fetches a temp file (+ GPS);
+ * the Rust `import_photo` command moves it into app storage and records it.
+ * Results go to the page through [drain], so a photo taken while Android killed
+ * the app in the background is still delivered after restart.
+ */
+class AlbummeNative(private val act: ComponentActivity) {
+    private var web: WebView? = null
+    private val io = Executors.newSingleThreadExecutor()
+    private val ui = Handler(Looper.getMainLooper())
+    private val outbox = ArrayList<JSONObject>()
+    private val prefs get() = act.getSharedPreferences("albumme_pending", Context.MODE_PRIVATE)
+
+    private val camera = act.registerForActivityResult(ActivityResultContracts.TakePicture()) { ok -> onCamera(ok) }
+    private val gallery = act.registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> onGallery(uris) }
+    private val locationPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchCamera() }
+
+    fun attach(w: WebView) {
+        web = w
+        w.addJavascriptInterface(Bridge(), "AndroidNative")
+    }
+
+    inner class Bridge {
+        @JavascriptInterface fun takePhoto(albumId: String) = act.runOnUiThread {
+            prefs.edit().putString("album", albumId).apply()
+            if (hasLocationPermission()) launchCamera()
+            else locationPerm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+
+        @JavascriptInterface fun pickGallery(albumId: String) = act.runOnUiThread {
+            prefs.edit().putString("galleryAlbum", albumId).apply()
+            gallery.launch("image/*")
+        }
+
+        /** Returns finished results as a JSON array and empties the outbox. */
+        @JavascriptInterface fun drain(): String = synchronized(outbox) {
+            val a = JSONArray(outbox); outbox.clear(); a.toString()
+        }
+
+        @JavascriptInterface fun openExternalUrl(url: String) {
+            if (!url.startsWith("https://") && !url.startsWith("http://")) return
+            act.runOnUiThread {
+                act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+
+    private fun hasLocationPermission() =
+        ContextCompat.checkSelfPermission(act, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(act, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun pendingDir() = File(act.filesDir, "pending").apply { mkdirs() }
+
+    private fun launchCamera() {
+        val f = File(pendingDir(), "cam-${System.currentTimeMillis()}.jpg")
+        prefs.edit().putString("file", f.absolutePath).apply()
+        val uri = FileProvider.getUriForFile(act, act.packageName + ".albummefiles", f)
+        camera.launch(uri)
+    }
+
+    private fun onCamera(ok: Boolean) {
+        val f = File(prefs.getString("file", "") ?: "")
+        val album = prefs.getString("album", "") ?: ""
+        prefs.edit().remove("file").apply()
+        if (!ok || !f.isFile || f.length() == 0L) { f.delete(); return }
+        js("showToast('กำลังหาพิกัด GPS...')")
+        io.execute {
+            val loc = currentFix()
+            val addr = loc?.let { geocode(it) }
+            val item = JSONObject().put("path", f.absolutePath)
+            if (loc != null) item.put("lat", loc.latitude).put("lng", loc.longitude)
+            if (addr != null) item.put("address", addr)
+            deliver(JSONObject().put("albumId", album).put("kind", "camera").put("items", JSONArray().put(item)))
+        }
+    }
+
+    private fun onGallery(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val album = prefs.getString("galleryAlbum", "") ?: ""
+        io.execute {
+            val items = JSONArray()
+            for (u in uris) try {
+                val mime = act.contentResolver.getType(u)
+                val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "jpg"
+                val f = File(pendingDir(), "gal-${System.nanoTime()}.$ext")
+                act.contentResolver.openInputStream(u)?.use { i -> f.outputStream().use { o -> i.copyTo(o) } } ?: continue
+                val item = JSONObject().put("path", f.absolutePath)
+                // Only photos that carry GPS in their own EXIF get a position; never "where I am now".
+                try {
+                    val o = FloatArray(2)
+                    if (ExifInterface(f.absolutePath).getLatLong(o)) item.put("lat", o[0].toDouble()).put("lng", o[1].toDouble())
+                } catch (_: Exception) {}
+                items.put(item)
+            } catch (_: Exception) {}
+            deliver(JSONObject().put("albumId", album).put("kind", "gallery").put("items", items)
+                .put("skipped", uris.size - items.length()))
+        }
+    }
+
+    private fun deliver(r: JSONObject) {
+        synchronized(outbox) { outbox.add(r) }
+        js("window.drainNative && window.drainNative()")
+    }
+
+    private fun js(code: String) = ui.post { web?.evaluateJavascript(code, null) }
+
+    /** Best fix within ~12 s (stops early at <=25 m); falls back to a fix younger than 2 minutes. */
+    private fun currentFix(): Location? {
+        if (!hasLocationPermission()) return null
+        val lm = act.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .filter { try { lm.isProviderEnabled(it) } catch (_: Exception) { false } }
+        if (providers.isEmpty()) return null
+        var best: Location? = null
+        val done = CountDownLatch(1)
+        val listener = object : LocationListener {
+            override fun onLocationChanged(l: Location) {
+                synchronized(this) { if (best == null || l.accuracy < best!!.accuracy) best = l }
+                if (l.hasAccuracy() && l.accuracy <= 25f) done.countDown()
+            }
+        }
+        try {
+            providers.forEach { lm.requestLocationUpdates(it, 0L, 0f, listener, Looper.getMainLooper()) }
+            done.await(12, TimeUnit.SECONDS)
+        } catch (_: SecurityException) {
+        } finally {
+            try { lm.removeUpdates(listener) } catch (_: Exception) {}
+        }
+        synchronized(listener) { if (best != null) return best }
+        return providers.mapNotNull { try { lm.getLastKnownLocation(it) } catch (_: SecurityException) { null } }
+            .filter { System.currentTimeMillis() - it.time < 120_000 }
+            .minByOrNull { it.accuracy }
+    }
+
+    /** Street address from the phone's geocoder; null when offline or unavailable. */
+    private fun geocode(l: Location): String? = try {
+        if (!Geocoder.isPresent()) null else {
+            val g = Geocoder(act, Locale("th", "TH"))
+            val list: List<Address>? = if (Build.VERSION.SDK_INT >= 33) {
+                var out: List<Address>? = null
+                val latch = CountDownLatch(1)
+                g.getFromLocation(l.latitude, l.longitude, 1, object : Geocoder.GeocodeListener {
+                    override fun onGeocode(addresses: MutableList<Address>) { out = addresses; latch.countDown() }
+                    override fun onError(errorMessage: String?) { latch.countDown() }
+                })
+                latch.await(6, TimeUnit.SECONDS)
+                out
+            } else {
+                @Suppress("DEPRECATION") g.getFromLocation(l.latitude, l.longitude, 1)
+            }
+            list?.firstOrNull()?.getAddressLine(0)
+        }
+    } catch (_: Exception) { null }
+}
