@@ -33,7 +33,7 @@ if "albummeNative" not in src:
 # 3. file paths for camera output (own provider authority)
 xml = root / "res/xml"
 xml.mkdir(parents=True, exist_ok=True)
-(xml / "albumme_paths.xml").write_text('<?xml version="1.0" encoding="utf-8"?>\n<paths><files-path name="pending" path="pending/" /></paths>\n')
+(xml / "albumme_paths.xml").write_text('<?xml version="1.0" encoding="utf-8"?>\n<paths><files-path name="pending" path="pending/" /><cache-path name="share" path="share/" /></paths>\n')
 
 # 4. manifest: permissions, optional hardware, camera query, provider
 mf = root / "AndroidManifest.xml"

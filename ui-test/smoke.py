@@ -71,6 +71,19 @@ with sync_playwright() as p:
     ev("AndroidBridge.takePhoto('alb1')"); check(page.evaluate("window.__took") == "alb1", "takePhoto reaches Kotlin bridge")
     ev("AndroidBridge.shareGeneral(['x'])")
     check("ระบบแชร์" not in page.evaluate("document.getElementById('toast').textContent"), "share does not fake success while native share is missing")
+    # share: same payloads as Albummy v1.1.8 (chooser, image + comment + maps link)
+    ev("""window.__shared = []; window.AndroidNative.share = j => window.__shared.push(JSON.parse(j));
+        const P = state.photos.filter(p=>!p.inTrash); P[0].comment=' หมายเหตุ '; P[0].lat=13.5; P[0].lng=100.25; P[1].comment=''; P[1].lat=null; P[1].lng=null;
+        window.__ids=[P[0].id,P[1].id];""")
+    ev("AndroidBridge.shareGeneral([__ids[0]], true)"); ev("AndroidBridge.shareGeneral(__ids)")
+    ev("AndroidBridge.shareLine(__ids[0], 'image_only')"); ev("AndroidBridge.shareLine(__ids[0], 'text')"); ev("AndroidBridge.shareLine(__ids[1], 'text')")
+    sh = page.evaluate("window.__shared")
+    link = "https://www.google.com/maps/search/?api=1&query=13.5,100.25"
+    check(len(sh) == 4 and sh[0]["mode"] == "send" and sh[0]["message"] == "หมายเหตุ\n\n" + link and len(sh[0]["paths"]) == 1, f"single share = comment + maps link {sh[0]}")
+    check(sh[1]["message"] == "รูปที่ 1\nหมายเหตุ\n\n" + link + "\n\nรูปที่ 2" and len(sh[1]["paths"]) == 2, f"multi share message {sh[1]['message']!r}")
+    check(sh[2]["mode"] == "lineImage" and "message" not in sh[2], "LINE picture-only sends no text")
+    check(sh[3]["mode"] == "text" and sh[3]["message"] == "หมายเหตุ\n\n" + link, "LINE text = comment + location")
+    check("ยังไม่มีคอมเมนต์" in page.evaluate("document.getElementById('toast').textContent"), "LINE text with nothing to send says so")
     ev("drainNative()"); page.wait_for_timeout(300)
     imp = [a for c, a in page.evaluate("window.__calls") if c == "import_photo"]
     check(len(imp) == 2 and imp[0] == {"albumId": top['id'], "src": "/tmp/a.jpg", "lat": 13.8, "lng": 100.5, "address": "ถ.พหลโยธิน"}, f"camera result -> import_photo {imp[:1]}")

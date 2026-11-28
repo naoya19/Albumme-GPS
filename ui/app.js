@@ -189,6 +189,11 @@ function hydrateStaticIcons() {
 // ==========================================================================
 // Native Android Bridge Adapter (Connect Kotlin @JavascriptInterface here)
 // ==========================================================================
+const shareMessage = (p) => [
+  (p.comment || '').trim(),
+  p.lat != null && p.lng != null ? `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}` : '',
+].filter(Boolean).join('\n\n');
+
 const AndroidBridge = {
   takePhoto: (albumId) => {
     if (nativeNotReady('takePhoto')) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
@@ -206,20 +211,34 @@ const AndroidBridge = {
       simulateAddPhoto(albumId, false);
     }
   },
-  shareGeneral: (photoIds) => {
-    if (nativeNotReady('shareGeneral')) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
-    if (window.AndroidNative && window.AndroidNative.shareGeneral) {
-      window.AndroidNative.shareGeneral(JSON.stringify(photoIds));
-    } else {
-      showToast(`เปิดเมนูแชร์ของระบบ (${photoIds.length} รูป)`);
-    }
+  // Same behaviour as Albummy v1.1.8: system chooser, image(s) + comment + Google Maps link.
+  shareGeneral: (photoIds, single) => {
+    if (nativeNotReady('share')) return showToast('ฟีเจอร์แชร์ใช้ได้เฉพาะในแอพบนมือถือ');
+    if (!window.AndroidNative) return showToast('(เดโม) เปิดเมนูแชร์ของระบบ');
+    const photos = photoIds.map(id => state.photos.find(p => p.id === id)).filter(Boolean);
+    if (!photos.length) return;
+    const albumName = (state.albums.find(a => a.id === photos[0].albumId) || {}).name || 'photo';
+    const message = single
+      ? shareMessage(photos[0])
+      : photos.map((p, i) => [`รูปที่ ${i + 1}`, shareMessage(p)].filter(Boolean).join('\n')).join('\n\n');
+    window.AndroidNative.share(JSON.stringify({
+      mode: 'send', albumName, message, paths: photos.map(p => p.path),
+      title: single ? 'แชร์รูป คอมเมนต์ และตำแหน่ง' : albumName,
+    }));
   },
-  shareLine: (photoId, mode, textPayload) => {
-    if (nativeNotReady('shareLine')) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
-    if (window.AndroidNative && window.AndroidNative.shareLine) {
-      window.AndroidNative.shareLine(photoId, mode, textPayload);
+  // mode 'image_only' = picture only as JPEG, 'text' = comment + location link only
+  shareLine: (photoId, mode) => {
+    if (nativeNotReady('share')) return showToast('ฟีเจอร์แชร์ใช้ได้เฉพาะในแอพบนมือถือ');
+    if (!window.AndroidNative) return showToast('(เดโม) เปิดเมนูแชร์ของระบบ');
+    const photo = state.photos.find(p => p.id === photoId);
+    if (!photo) return;
+    const albumName = (state.albums.find(a => a.id === photo.albumId) || {}).name || 'photo';
+    if (mode === 'text') {
+      const message = shareMessage(photo);
+      if (!message) return showToast('รูปนี้ยังไม่มีคอมเมนต์และตำแหน่ง GPS');
+      window.AndroidNative.share(JSON.stringify({ mode: 'text', albumName, message, title: 'เลือก LINE ที่ต้องการ' }));
     } else {
-      showToast(mode === 'image_only' ? 'ส่งเฉพาะรูปเข้า LINE แล้ว' : 'ส่งรูป + คอมเมนต์ + ลิงก์พิกัดเข้า LINE แล้ว');
+      window.AndroidNative.share(JSON.stringify({ mode: 'lineImage', albumName, paths: [photo.path], title: 'เลือกรูปแบบ LINE ที่ต้องการ' }));
     }
   },
   openGoogleMaps: (lat, lng) => {
@@ -794,15 +813,12 @@ function openInGoogleMaps() {
 
 function shareCurrentGeneral() {
   const photo = state.photos.find(p => p.id === state.viewerPhotoIds[state.viewerIndex]);
-  if (photo) AndroidBridge.shareGeneral([photo.id]);
+  if (photo) AndroidBridge.shareGeneral([photo.id], true);
 }
 
 function openLineShareSheet() {
   const photo = state.photos.find(p => p.id === state.viewerPhotoIds[state.viewerIndex]);
   if (!photo) return;
-  const hasGps = photo.lat !== null && photo.lng !== null;
-  const mapsLink = hasGps ? `https://maps.google.com/?q=${photo.lat},${photo.lng}` : '(ไม่มีพิกัด GPS)';
-  const textPayload = `${photo.comment || 'รูปถ่ายหน้างาน'}\n${photo.address || ''}\n${mapsLink}`.trim();
 
   openModal(`
     <div class="modal-handle"></div>
@@ -813,9 +829,9 @@ function openLineShareSheet() {
         ${renderIconHtml('gallery', 24)}
         <span>ส่งเฉพาะรูปภาพ</span>
       </button>
-      <button class="btn btn-line" style="width:100%; justify-content:flex-start;" onclick="closeModal(); AndroidBridge.shareLine('${photo.id}', 'with_gps', ${JSON.stringify(textPayload).replace(/"/g, '&quot;')})">
+      <button class="btn btn-line" style="width:100%; justify-content:flex-start;" onclick="closeModal(); AndroidBridge.shareLine('${photo.id}', 'text')">
         ${renderIconHtml('gps', 24)}
-        <span>ส่งรูป + คอมเมนต์ + ลิงก์ตำแหน่ง</span>
+        <span>ส่งคอมเมนต์ + ตำแหน่ง</span>
       </button>
     </div>
   `);

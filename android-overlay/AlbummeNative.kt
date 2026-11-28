@@ -9,6 +9,8 @@ import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
@@ -71,6 +73,14 @@ class AlbummeNative(private val act: ComponentActivity) {
             val a = JSONArray(outbox); outbox.clear(); a.toString()
         }
 
+        /** Same behaviour as Albummy v1.1.8: system chooser with image(s) + text; see doShare. */
+        @JavascriptInterface fun share(json: String) {
+            io.execute {
+                try { doShare(JSONObject(json)) }
+                catch (e: Exception) { js("showToast(" + JSONObject.quote("แชร์ไม่สำเร็จ: " + (e.message ?: "")) + ")") }
+            }
+        }
+
         @JavascriptInterface fun exitApp() = act.runOnUiThread { act.finish() }
 
         @JavascriptInterface fun openExternalUrl(url: String) {
@@ -131,6 +141,51 @@ class AlbummeNative(private val act: ComponentActivity) {
             deliver(JSONObject().put("albumId", album).put("kind", "gallery").put("items", items)
                 .put("skipped", uris.size - items.length()))
         }
+    }
+
+    private fun safeName(n: String): String =
+        n.replace(Regex("[^\\w\\sก-๙-]"), "").trim().replace(Regex("\\s+"), "_").ifEmpty { "photo" }
+
+    /** modes: "send" (images + text), "lineImage" (JPEG only), "text" (message only). */
+    private fun doShare(o: JSONObject) {
+        val mode = o.getString("mode")
+        val message = o.optString("message")
+        val album = safeName(o.optString("albumName"))
+        val dir = File(act.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+        val intent: Intent
+        if (mode == "text") {
+            intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
+        } else {
+            val paths = o.getJSONArray("paths")
+            val files = (0 until paths.length()).map { i ->
+                val src = File(paths.getString(i))
+                val ext = src.extension.ifEmpty { "jpg" }.lowercase()
+                if (mode == "lineImage") lineJpeg(src, File(dir, "${album}_LINE_${System.currentTimeMillis()}.jpg"))
+                else src.copyTo(File(dir, "${album}_${(i + 1).toString().padStart(3, '0')}.$ext"), true)
+            }
+            val uris = ArrayList(files.map { FileProvider.getUriForFile(act, act.packageName + ".albummefiles", it) })
+            intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+                     else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            intent.type = if (mode == "lineImage") "image/jpeg" else "image/*"
+            if (mode == "send" && message.isNotEmpty()) intent.putExtra(Intent.EXTRA_TEXT, message)
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, o.optString("title")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ui.post { act.startActivity(chooser) }
+    }
+
+    /** JPEG for LINE. Already-JPEG files are copied untouched (no quality loss, no memory spike). */
+    private fun lineJpeg(src: File, dest: File): File {
+        if (src.extension.lowercase() in listOf("jpg", "jpeg")) return src.copyTo(dest, true)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(src.absolutePath, bounds)
+        var sample = 1 // shortcut: longest side capped near 4096 px to avoid out-of-memory on non-JPEG sources
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+        val bmp = BitmapFactory.decodeFile(src.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: throw IllegalStateException("อ่านรูปไม่ได้")
+        dest.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        bmp.recycle()
+        return dest
     }
 
     private fun deliver(r: JSONObject) {
