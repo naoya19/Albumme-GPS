@@ -105,9 +105,8 @@ class AlbummeNative(private val act: ComponentActivity) {
             io.execute {
                 val rows = ArrayList<LongArray>()
                 try {
-                    val m = MediaStore.Images.Media
-                    act.contentResolver.query(m.EXTERNAL_CONTENT_URI, arrayOf(m._ID, m.DATE_TAKEN, m.DATE_ADDED, m.DATE_MODIFIED),
-                        "${m.RELATIVE_PATH} LIKE ? AND ${m.RELATIVE_PATH} NOT LIKE ?", arrayOf("DCIM/%", "DCIM/Screenshots%"), null)?.use { c ->
+                    act.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.DATE_MODIFIED),
+                        "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Images.Media.RELATIVE_PATH} NOT LIKE ?", arrayOf("DCIM/%", "DCIM/Screenshots%"), null)?.use { c ->
                         while (c.moveToNext()) {
                             // DATE_TAKEN is often 0/null (copied files): fall back to added, then modified (seconds -> ms)
                             val t = c.getLong(1).takeIf { it > 0 } ?: (c.getLong(2) * 1000).takeIf { it > 0 } ?: (c.getLong(3) * 1000)
