@@ -51,7 +51,10 @@ class AlbummeNative(private val act: ComponentActivity) {
     private val prefs get() = act.getSharedPreferences("albumme_pending", Context.MODE_PRIVATE)
 
     private val camera = act.registerForActivityResult(ActivityResultContracts.TakePicture()) { ok -> onCamera(ok) }
-    private val gallery = act.registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> onGallery(uris) }
+    // OpenMultipleDocuments (not the system Photo Picker): its media URIs can be turned into
+    // originals so the GPS stored in the photo's EXIF is not stripped (Android 10+ hides it otherwise).
+    private val gallery = act.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> onGallery(uris) }
+    private val galleryPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { gallery.launch(arrayOf("image/*")) }
     private val locationPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchCamera() }
 
     fun attach(w: WebView) {
@@ -75,7 +78,8 @@ class AlbummeNative(private val act: ComponentActivity) {
 
         @JavascriptInterface fun pickGallery(albumId: String) = act.runOnUiThread {
             prefs.edit().putString("galleryAlbum", albumId).apply()
-            gallery.launch("image/*")
+            val need = mediaPermissions().filter { ContextCompat.checkSelfPermission(act, it) != PackageManager.PERMISSION_GRANTED }
+            if (need.isEmpty()) gallery.launch(arrayOf("image/*")) else galleryPerm.launch(need.toTypedArray())
         }
 
         /** Returns finished results as a JSON array and empties the outbox. */
@@ -99,6 +103,20 @@ class AlbummeNative(private val act: ComponentActivity) {
                 act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
+    }
+
+    /** Photo access + permission to read the location stored inside photos. */
+    private fun mediaPermissions(): List<String> = buildList {
+        add(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)
+        if (Build.VERSION.SDK_INT >= 29) add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+    }
+
+    private fun openOriginal(u: Uri): java.io.InputStream? {
+        if (Build.VERSION.SDK_INT >= 29) try {
+            val media = try { MediaStore.getMediaUri(act, u) } catch (_: Exception) { null } ?: u
+            act.contentResolver.openInputStream(MediaStore.setRequireOriginal(media))?.let { return it }
+        } catch (_: Exception) {} // no permission / not a media URI: fall back to the (location-stripped) stream
+        return act.contentResolver.openInputStream(u)
     }
 
     private fun hasLocationPermission() =
@@ -142,7 +160,7 @@ class AlbummeNative(private val act: ComponentActivity) {
                 val mime = act.contentResolver.getType(u)
                 val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "jpg"
                 val f = File(pendingDir(), "gal-${System.nanoTime()}.$ext")
-                act.contentResolver.openInputStream(u)?.use { i -> f.outputStream().use { o -> i.copyTo(o) } } ?: continue
+                openOriginal(u)?.use { i -> f.outputStream().use { o -> i.copyTo(o) } } ?: continue
                 val item = JSONObject().put("path", f.absolutePath)
                 // Only photos that carry GPS in their own EXIF get a position; never "where I am now".
                 try {
