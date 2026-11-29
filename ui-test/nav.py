@@ -52,6 +52,24 @@ with sync_playwright() as p:
     back(); ok("back album -> home", scr() == "screen-home")
     pg.evaluate("navigateTo('screen-trash')"); back(); ok("back trash -> home", scr() == "screen-home")
 
+    # in-app gallery picker (grid) with mocked Kotlin side
+    pg.evaluate("""window.__imp = null; window.__lists = 0;
+      window.AndroidNative.listImages = (o, l) => { window.__lists++;
+        const n = o === 0 ? l : 5;
+        setTimeout(() => window.onImageList(JSON.stringify(Array.from({length:n}, (_, i) => ({id: o + i + 1, t: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='})))), 10) };
+      window.AndroidNative.importImages = (a, ids) => { window.__imp = [a, JSON.parse(ids)] }; 0""")
+    pg.evaluate("id=>openAlbum(id)", top); pg.evaluate("openGalleryPicker('A1')"); pg.wait_for_timeout(300)
+    ok("picker shows a grid of thumbnails", scr() == "screen-picker" and pg.locator("#picker-grid .photo-tile").count() >= 60)
+    pg.locator("#picker-grid .photo-tile").nth(2).click(); pg.locator("#picker-grid .photo-tile").nth(0).click()
+    ok("picker counts selection", "2" in pg.inner_text("#picker-count") and not pg.is_disabled("#picker-ok"))
+    pg.locator("#picker-grid .photo-tile").nth(2).click(); ok("tap again unselects", "1" in pg.inner_text("#picker-count"))
+    pg.locator("#picker-grid .photo-tile").nth(2).click()
+    back(); ok("back leaves picker to the album", scr() == "screen-album")
+    pg.evaluate("openGalleryPicker('A1')"); pg.wait_for_timeout(200); pg.locator("#picker-grid .photo-tile").nth(1).click()
+    pg.click("#picker-ok"); pg.wait_for_timeout(100)
+    ok("confirm sends chosen ids + album to Kotlin", pg.evaluate("window.__imp") == ["A1", [2]] and scr() == "screen-album")
+    pg.evaluate("navigateTo('screen-home')")
+
     back(); ok("home: first back asks to confirm, app stays", "กดย้อนกลับอีกครั้ง" in toast() and pg.evaluate("window.__exit") == 0)
     back(); ok("home: second back closes app", pg.evaluate("window.__exit") == 1)
     pg.wait_for_timeout(2700); back(); ok("confirmation expires after 2.5 s", pg.evaluate("window.__exit") == 1)

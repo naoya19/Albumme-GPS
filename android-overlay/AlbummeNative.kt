@@ -16,6 +16,9 @@ import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.util.Base64
+import android.util.Size
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -45,6 +48,8 @@ class AlbummeFileProvider : FileProvider()
  * Results go to the page through [drain], so a photo taken while Android killed
  * the app in the background is still delivered after restart.
  */
+private const val TRANSPARENT_PIXEL = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
+
 class AlbummeNative(private val act: ComponentActivity) {
     private var web: WebView? = null
     private val io = Executors.newSingleThreadExecutor()
@@ -56,7 +61,17 @@ class AlbummeNative(private val act: ComponentActivity) {
     // System photo picker = thumbnail grid. It hides the photo's GPS by default, so [onGallery]
     // reads the original through MediaStore (needs the media-location permission asked in pickGallery).
     private val gallery = act.registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris -> onGallery(uris) }
-    private val galleryPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchGallery() }
+    private val galleryPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { openPicker() }
+    private fun canReadPhotos() = ContextCompat.checkSelfPermission(act,
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun openPicker() {
+        // shortcut: without photo permission (or Android 9-) use the system picker, whose photos carry no GPS
+        if (!canReadPhotos() || Build.VERSION.SDK_INT < 29) return launchGallery()
+        val album = prefs.getString("galleryAlbum", "") ?: ""
+        js("window.openGalleryPicker(" + JSONObject.quote(album) + ")")
+    }
+
     private fun launchGallery() = gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     private val locationPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchCamera() }
 
@@ -82,7 +97,44 @@ class AlbummeNative(private val act: ComponentActivity) {
         @JavascriptInterface fun pickGallery(albumId: String) = act.runOnUiThread {
             prefs.edit().putString("galleryAlbum", albumId).apply()
             val need = mediaPermissions().filter { ContextCompat.checkSelfPermission(act, it) != PackageManager.PERMISSION_GRANTED }
-            if (need.isEmpty()) launchGallery() else galleryPerm.launch(need.toTypedArray())
+            if (need.isEmpty()) openPicker() else galleryPerm.launch(need.toTypedArray())
+        }
+
+        /** Thumbnails of the phone's photos, newest first, delivered to window.onImageList. */
+        @JavascriptInterface fun listImages(offset: Int, limit: Int) {
+            io.execute {
+                val out = JSONArray()
+                try {
+                    val base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    val args = Bundle().apply {
+                        putInt(android.content.ContentResolver.QUERY_ARG_LIMIT, limit)
+                        putInt(android.content.ContentResolver.QUERY_ARG_OFFSET, offset)
+                        putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media._ID))
+                        putInt(android.content.ContentResolver.QUERY_ARG_SORT_DIRECTION, android.content.ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
+                    }
+                    act.contentResolver.query(base, arrayOf(MediaStore.Images.Media._ID), args, null)?.use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getLong(0)
+                            // a failed thumbnail becomes a blank tile, so the page size (and paging) stays exact
+                            val thumb = try {
+                                val bmp = act.contentResolver.loadThumbnail(ContentUris.withAppendedId(base, id), Size(256, 256), null)
+                                val bos = java.io.ByteArrayOutputStream()
+                                bmp.compress(Bitmap.CompressFormat.JPEG, 70, bos)
+                                "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+                            } catch (_: Exception) { null }
+                            out.put(JSONObject().put("id", id).put("t", thumb ?: TRANSPARENT_PIXEL))
+                        }
+                    }
+                } catch (_: Exception) {}
+                js("window.onImageList(" + JSONObject.quote(out.toString()) + ")")
+            }
+        }
+
+        /** Imports the chosen photos (MediaStore ids) as originals, GPS included. */
+        @JavascriptInterface fun importImages(albumId: String, idsJson: String) {
+            prefs.edit().putString("galleryAlbum", albumId).apply()
+            val ids = JSONArray(idsJson)
+            onGallery((0 until ids.length()).map { ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ids.getLong(it)) })
         }
 
         /** Returns finished results as a JSON array and empties the outbox. */

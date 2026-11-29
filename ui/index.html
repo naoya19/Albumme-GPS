@@ -318,7 +318,27 @@
       </main>
     </section>
 
-    <!-- =====================================================================
+        <!-- In-app gallery picker (Android): thumbnail grid, originals read with their GPS -->
+    <section id="screen-picker" class="screen" aria-label="เลือกรูปจากเครื่อง">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" onclick="closePicker()" aria-label="ปิด">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+          <div>
+            <h2 class="topbar-title">เลือกรูปจากเครื่อง</h2>
+            <p class="topbar-subtitle" id="picker-count">ยังไม่ได้เลือก</p>
+          </div>
+        </div>
+        <button id="picker-ok" class="btn btn-primary btn-sm" onclick="confirmPicker()" disabled>เพิ่ม</button>
+      </header>
+      <main class="scroll-area" id="picker-scroll" style="padding:4px;">
+        <div class="photo-grid-4" id="picker-grid"></div>
+        <p id="picker-status" style="text-align:center; color:var(--text-secondary); padding:16px;"></p>
+      </main>
+    </section>
+
+<!-- =====================================================================
          SCREEN F: ถังขยะ
          ===================================================================== -->
     <section id="screen-trash" class="screen" aria-label="ถังขยะ">

@@ -331,6 +331,77 @@ window.drainNative = async () => {
   for (const r of list) await handleNativePhotos(r);
 };
 
+// ---- In-app gallery picker (Kotlin lists MediaStore thumbnails, then imports originals with GPS) ----
+const picker = { albumId: null, offset: 0, loading: false, done: false, selected: [] };
+const PICKER_PAGE = 60;
+
+window.openGalleryPicker = (albumId) => {
+  Object.assign(picker, { albumId, offset: 0, loading: false, done: false, selected: [] });
+  document.getElementById('picker-grid').innerHTML = '';
+  updatePickerHeader();
+  navigateTo('screen-picker');
+  loadPickerPage();
+};
+
+function loadPickerPage() {
+  if (picker.loading || picker.done) return;
+  picker.loading = true;
+  document.getElementById('picker-status').textContent = 'กำลังโหลดรูป...';
+  window.AndroidNative.listImages(picker.offset, PICKER_PAGE);
+}
+
+window.onImageList = (json) => {
+  const list = JSON.parse(json);
+  const grid = document.getElementById('picker-grid');
+  for (const it of list) {
+    const tile = document.createElement('div');
+    tile.className = 'photo-tile';
+    tile.dataset.id = it.id;
+    tile.innerHTML = `<img src="${it.t}" alt="" /><span class="select-check"></span>`;
+    tile.onclick = () => togglePicked(it.id, tile);
+    grid.appendChild(tile);
+  }
+  picker.offset += list.length;
+  picker.done = list.length < PICKER_PAGE;
+  picker.loading = false;
+  document.getElementById('picker-status').textContent =
+    picker.done ? (picker.offset ? '' : 'ไม่พบรูปในเครื่อง (ตรวจสิทธิ์เข้าถึงรูปภาพ)') : '';
+  // short first page on a tall screen: keep filling until the list scrolls
+  const sc = document.getElementById('picker-scroll');
+  if (!picker.done && sc.scrollHeight <= sc.clientHeight + 50) loadPickerPage();
+};
+
+function togglePicked(id, tile) {
+  const i = picker.selected.indexOf(id);
+  if (i >= 0) picker.selected.splice(i, 1); else picker.selected.push(id);
+  tile.classList.toggle('selected', i < 0);
+  updatePickerHeader();
+}
+
+function updatePickerHeader() {
+  const n = picker.selected.length;
+  document.getElementById('picker-count').textContent = n ? `เลือกแล้ว ${n} รูป` : 'ยังไม่ได้เลือก';
+  const ok = document.getElementById('picker-ok');
+  ok.disabled = !n;
+  ok.textContent = n ? `เพิ่ม (${n})` : 'เพิ่ม';
+}
+
+function closePicker() { navigateTo('screen-album'); }
+
+function confirmPicker() {
+  if (!picker.selected.length) return;
+  window.AndroidNative.importImages(picker.albumId, JSON.stringify(picker.selected));
+  showToast(`กำลังนำเข้า ${picker.selected.length} รูป...`);
+  closePicker();
+}
+
+function initPicker() {
+  const sc = document.getElementById('picker-scroll');
+  sc.addEventListener('scroll', () => {
+    if (sc.scrollTop + sc.clientHeight > sc.scrollHeight - 400) loadPickerPage();
+  });
+}
+
 // Application State & Sample Thai Buddhist Era Data
 // ==========================================================================
 const state = {
@@ -444,6 +515,7 @@ function handleBack() {
     if (v.classList.contains('viewer-full')) return v.classList.remove('viewer-full');
     return closeViewer();
   }
+  if (s === 'screen-picker') return closePicker();
   if (s === 'screen-album' && state.multiSelectMode) return toggleMultiSelect();
   if (s === 'screen-album') return goBackFromAlbum();
   if (s === 'screen-map') return navigateTo('screen-album');
@@ -1309,6 +1381,7 @@ function escapeHtml(str) {
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
   initViewerSwipe();
+  initPicker();
   hydrateStaticIcons();
   if (tauri) { state.albums = []; state.photos = []; }
   renderHome();

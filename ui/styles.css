@@ -1007,3 +1007,7 @@ body { touch-action: pan-x pan-y; }
 
 /* Bigger share buttons in the photo viewer */
 .viewer-actions-row .btn-sm { min-height: 46px; font-size: 0.95rem; }
+
+/* In-app gallery picker */
+.photo-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+#screen-picker .photo-tile { border-radius: 4px; }
