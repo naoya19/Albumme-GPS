@@ -1,6 +1,7 @@
 package __PKG__
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -23,6 +24,7 @@ import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -51,10 +53,11 @@ class AlbummeNative(private val act: ComponentActivity) {
     private val prefs get() = act.getSharedPreferences("albumme_pending", Context.MODE_PRIVATE)
 
     private val camera = act.registerForActivityResult(ActivityResultContracts.TakePicture()) { ok -> onCamera(ok) }
-    // OpenMultipleDocuments (not the system Photo Picker): its media URIs can be turned into
-    // originals so the GPS stored in the photo's EXIF is not stripped (Android 10+ hides it otherwise).
-    private val gallery = act.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> onGallery(uris) }
-    private val galleryPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { gallery.launch(arrayOf("image/*")) }
+    // System photo picker = thumbnail grid. It hides the photo's GPS by default, so [onGallery]
+    // reads the original through MediaStore (needs the media-location permission asked in pickGallery).
+    private val gallery = act.registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris -> onGallery(uris) }
+    private val galleryPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchGallery() }
+    private fun launchGallery() = gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     private val locationPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchCamera() }
 
     fun attach(w: WebView) {
@@ -79,7 +82,7 @@ class AlbummeNative(private val act: ComponentActivity) {
         @JavascriptInterface fun pickGallery(albumId: String) = act.runOnUiThread {
             prefs.edit().putString("galleryAlbum", albumId).apply()
             val need = mediaPermissions().filter { ContextCompat.checkSelfPermission(act, it) != PackageManager.PERMISSION_GRANTED }
-            if (need.isEmpty()) gallery.launch(arrayOf("image/*")) else galleryPerm.launch(need.toTypedArray())
+            if (need.isEmpty()) launchGallery() else galleryPerm.launch(need.toTypedArray())
         }
 
         /** Returns finished results as a JSON array and empties the outbox. */
@@ -160,13 +163,18 @@ class AlbummeNative(private val act: ComponentActivity) {
                 val mime = act.contentResolver.getType(u)
                 val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "jpg"
                 val f = File(pendingDir(), "gal-${System.nanoTime()}.$ext")
-                openOriginal(u)?.use { i -> f.outputStream().use { o -> i.copyTo(o) } } ?: continue
+                if (!copyFrom(openOriginal(u), f)) continue
                 val item = JSONObject().put("path", f.absolutePath)
                 // Only photos that carry GPS in their own EXIF get a position; never "where I am now".
-                try {
-                    val o = FloatArray(2)
-                    if (ExifInterface(f.absolutePath).getLatLong(o)) item.put("lat", o[0].toDouble()).put("lng", o[1].toDouble())
-                } catch (_: Exception) {}
+                var pos = readGps(f)
+                if (pos == null) { // picker URI came back redacted: ask MediaStore for the same photo's original
+                    val id = u.lastPathSegment?.toLongOrNull()
+                    if (id != null && Build.VERSION.SDK_INT >= 29) {
+                        val alt = MediaStore.setRequireOriginal(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id))
+                        if (copyFrom(try { act.contentResolver.openInputStream(alt) } catch (_: Exception) { null }, f)) pos = readGps(f)
+                    }
+                }
+                if (pos != null) item.put("lat", pos[0].toDouble()).put("lng", pos[1].toDouble())
                 items.put(item)
             } catch (_: Exception) {}
             deliver(JSONObject().put("albumId", album).put("kind", "gallery").put("items", items)
@@ -273,6 +281,21 @@ class AlbummeNative(private val act: ComponentActivity) {
             cr.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
         } catch (_: Exception) {}
     }
+
+    /** Copies [input] over [f] (via a temp file, so a failed copy never damages [f]). */
+    private fun copyFrom(input: java.io.InputStream?, f: File): Boolean {
+        if (input == null) return false
+        val tmp = File(f.path + ".part")
+        return try {
+            input.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+            tmp.renameTo(f) || (f.delete() && tmp.renameTo(f))
+        } catch (_: Exception) { tmp.delete(); false }
+    }
+
+    private fun readGps(f: File): FloatArray? = try {
+        val o = FloatArray(2)
+        if (ExifInterface(f.absolutePath).getLatLong(o)) o else null
+    } catch (_: Exception) { null }
 
     private fun deliver(r: JSONObject) {
         synchronized(outbox) { outbox.add(r) }
