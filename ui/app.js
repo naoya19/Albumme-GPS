@@ -189,11 +189,6 @@ function hydrateStaticIcons() {
 // ==========================================================================
 // Native Android Bridge Adapter (Connect Kotlin @JavascriptInterface here)
 // ==========================================================================
-const shareMessage = (p) => [
-  (p.comment || '').trim(),
-  p.lat != null && p.lng != null ? `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}` : '',
-].filter(Boolean).join('\n\n');
-
 // General share only: comment, when it was taken, map link.
 const generalShareMessage = (p) => [
   (p.comment || '').trim(),
@@ -248,8 +243,8 @@ const AndroidBridge = {
     if (!photo) return;
     const albumName = (state.albums.find(a => a.id === photo.albumId) || {}).name || 'photo';
     if (mode === 'text') {
-      const message = shareMessage(photo);
-      if (!message) return showToast('รูปนี้ยังไม่มีคอมเมนต์และตำแหน่ง GPS');
+      const message = generalShareMessage(photo);
+      if (!(photo.comment || '').trim() && photo.lat == null) return showToast('รูปนี้ยังไม่มีคอมเมนต์และตำแหน่ง GPS');
       window.AndroidNative.share(JSON.stringify({ mode: 'text', albumName, message, title: 'เลือก LINE ที่ต้องการ' }));
     } else {
       window.AndroidNative.share(JSON.stringify({ mode: 'lineImage', albumName, paths: [photo.path], title: 'เลือกรูปแบบ LINE ที่ต้องการ' }));
@@ -581,7 +576,7 @@ function renderAlbumDetail() {
   document.getElementById('btn-toggle-select').textContent = state.multiSelectMode ? 'ยกเลิก' : 'เลือก';
   document.getElementById('album-fab-dock').style.display = state.multiSelectMode ? 'none' : 'flex';
   document.getElementById('album-select-dock').style.display = state.multiSelectMode ? 'flex' : 'none';
-  document.getElementById('btn-share-selected').innerHTML = `${renderIconHtml('share', 18)} แชร์ (${state.selectedPhotoIds.size})`;
+  document.getElementById('btn-share-selected').innerHTML = `${renderIconHtml('share', 26)} แชร์ (${state.selectedPhotoIds.size})`;
 
   const groupedEl = document.getElementById('album-photos-grouped');
   const emptyEl = document.getElementById('album-empty-state');
@@ -861,7 +856,7 @@ function openLineShareSheet() {
 
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title">${renderIconHtml('share', 24)} แชร์เข้า LINE</h3>
+    <h3 class="modal-title">${renderIconHtml('share', 32)} แชร์เข้า LINE</h3>
     <p style="font-size:0.86rem; color:var(--text-secondary); margin:0 0 12px 0;">เลือกรูปแบบการส่งข้อมูลเข้าห้องแชท LINE</p>
     <div style="display:flex; flex-direction:column; gap:10px;">
       <button class="btn btn-secondary" style="width:100%; justify-content:flex-start;" onclick="closeModal(); AndroidBridge.shareLine('${photo.id}', 'image_only', '')">

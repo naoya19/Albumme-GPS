@@ -86,7 +86,7 @@ with sync_playwright() as p:
     check(len(sh) == 4 and sh[0]["mode"] == "send" and sh[0]["message"] == "หมายเหตุ\n\n" + when[0] + "\n\n" + link and len(sh[0]["paths"]) == 1, f"single share = comment + maps link {sh[0]}")
     check(sh[1]["message"] == "รูปที่ 1\nหมายเหตุ\n\n" + when[0] + "\n\n" + link + "\n\nรูปที่ 2\n" + when[1] and len(sh[1]["paths"]) == 2, f"multi share message {sh[1]['message']!r}")
     check(sh[2]["mode"] == "lineImage" and "message" not in sh[2], "LINE picture-only sends no text")
-    check(sh[3]["mode"] == "text" and sh[3]["message"] == "หมายเหตุ\n\n" + link, "LINE text = comment + location")
+    check(sh[3]["mode"] == "text" and sh[3]["message"] == "หมายเหตุ\n\n" + when[0] + "\n\n" + link, "LINE text = comment + taken-at + location")
     check("ยังไม่มีคอมเมนต์" in page.evaluate("document.getElementById('toast').textContent"), "LINE text with nothing to send says so")
     ev("drainNative()"); page.wait_for_timeout(300)
     imp = [a for c, a in page.evaluate("window.__calls") if c == "import_photo"]

@@ -1004,3 +1004,6 @@ body[data-theme="dark"] .fab-pill {
 
 /* No page-level pinch zoom: only the photo zooms */
 body { touch-action: pan-x pan-y; }
+
+/* Bigger share buttons in the photo viewer */
+.viewer-actions-row .btn-sm { min-height: 46px; font-size: 0.95rem; }
