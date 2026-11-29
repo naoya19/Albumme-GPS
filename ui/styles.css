@@ -1020,3 +1020,12 @@ body { touch-action: pan-x pan-y; }
 }
 .viewer-stage img.viewer-side#viewer-next { transform: translateX(100%); }
 .viewer-stage img#viewer-image { will-change: transform; }
+
+/* Picker fast-scroll bar */
+#screen-picker { position: relative; }
+#picker-track { position: absolute; right: 2px; width: 30px; z-index: 5; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#picker-track.show { opacity: 1; }
+#picker-thumb { position: absolute; top: 0; right: 0; width: 26px; height: 44px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
+  background: var(--bg-app); color: var(--text-primary); border: 1px solid var(--border-color, rgba(128,128,128,.4)); box-shadow: 0 2px 8px rgba(0,0,0,.3); pointer-events: auto; touch-action: none; }
+#picker-bubble { position: absolute; right: 36px; top: 8px; padding: 8px 14px; border-radius: 14px; white-space: nowrap; font-weight: 700; font-size: 14px;
+  background: rgba(30,30,30,.88); color: #fff; }

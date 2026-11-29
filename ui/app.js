@@ -331,45 +331,106 @@ window.drainNative = async () => {
   for (const r of list) await handleNativePhotos(r);
 };
 
-// ---- In-app gallery picker (Kotlin lists MediaStore thumbnails, then imports originals with GPS) ----
-const picker = { albumId: null, offset: 0, loading: false, done: false, selected: [] };
-const PICKER_PAGE = 60;
+// ---- In-app gallery picker (Kotlin sends the sorted index, thumbnails load for visible tiles, originals import with GPS) ----
+const picker = { albumId: null, items: [], tiles: [], want: new Set(), busy: false, selected: [], io: null, hideT: 0 };
+const THUMB_BATCH = 40;
 
 window.openGalleryPicker = (albumId) => {
-  Object.assign(picker, { albumId, offset: 0, loading: false, done: false, selected: [] });
+  if (picker.io) picker.io.disconnect();
+  Object.assign(picker, { albumId, items: [], tiles: [], busy: false, selected: [], io: null });
+  picker.want.clear();
   document.getElementById('picker-grid').innerHTML = '';
+  document.getElementById('picker-status').textContent = 'กำลังโหลดรูป...';
   updatePickerHeader();
   navigateTo('screen-picker');
-  loadPickerPage();
+  window.AndroidNative.listImageIndex();
 };
 
-function loadPickerPage() {
-  if (picker.loading || picker.done) return;
-  picker.loading = true;
-  document.getElementById('picker-status').textContent = 'กำลังโหลดรูป...';
-  window.AndroidNative.listImages(picker.offset, PICKER_PAGE);
-}
-
-window.onImageList = (json) => {
-  const list = JSON.parse(json);
+// [[id, takenMillis], ...] newest taken first
+window.onImageIndex = (json) => {
+  picker.items = JSON.parse(json);
   const grid = document.getElementById('picker-grid');
-  for (const it of list) {
+  const sc = document.getElementById('picker-scroll');
+  const frag = document.createDocumentFragment();
+  picker.io = new IntersectionObserver((es) => {
+    for (const e of es) {
+      const id = e.target.dataset.id;
+      if (!e.isIntersecting) picker.want.delete(id);
+      else if (!e.target.dataset.loaded) picker.want.add(id);
+    }
+    pumpThumbs();
+  }, { root: sc, rootMargin: '600px 0px' });
+  picker.tiles = picker.items.map(([id]) => {
     const tile = document.createElement('div');
     tile.className = 'photo-tile';
-    tile.dataset.id = it.id;
-    tile.innerHTML = `<img src="${it.t}" alt="" /><span class="select-check"></span>`;
-    tile.onclick = () => togglePicked(it.id, tile);
-    grid.appendChild(tile);
-  }
-  picker.offset += list.length;
-  picker.done = list.length < PICKER_PAGE;
-  picker.loading = false;
+    tile.dataset.id = id;
+    tile.onclick = () => togglePicked(id, tile);
+    tile.appendChild(Object.assign(document.createElement('span'), { className: 'select-check' }));
+    frag.appendChild(tile);
+    picker.io.observe(tile);
+    return tile;
+  });
+  grid.appendChild(frag);
   document.getElementById('picker-status').textContent =
-    picker.done ? (picker.offset ? '' : 'ไม่พบรูปที่ถ่ายจากกล้องในเครื่อง (ตรวจสิทธิ์เข้าถึงรูปภาพ)') : '';
-  // short first page on a tall screen: keep filling until the list scrolls
-  const sc = document.getElementById('picker-scroll');
-  if (!picker.done && sc.scrollHeight <= sc.clientHeight + 50) loadPickerPage();
+    picker.items.length ? '' : 'ไม่พบรูปที่ถ่ายจากกล้องในเครื่อง (ตรวจสิทธิ์เข้าถึงรูปภาพ)';
+  updatePickerThumb();
 };
+
+// one request in flight; always serves what is on screen now (a fast drag drops the tiles it passed)
+function pumpThumbs() {
+  if (picker.busy || !picker.want.size) return;
+  const ids = [...picker.want].slice(0, THUMB_BATCH);
+  ids.forEach((id) => picker.want.delete(id));
+  picker.busy = true;
+  window.AndroidNative.loadThumbs(JSON.stringify(ids.map(Number)));
+}
+
+window.onThumbs = (json) => {
+  const m = JSON.parse(json);
+  const grid = document.getElementById('picker-grid');
+  for (const id in m) {
+    const tile = grid.querySelector(`[data-id="${id}"]`);
+    if (!tile || tile.dataset.loaded) continue;
+    tile.dataset.loaded = '1';
+    const img = document.createElement('img');
+    img.alt = ''; img.src = m[id];
+    tile.insertBefore(img, tile.firstChild);
+  }
+  picker.busy = false;
+  pumpThumbs();
+};
+
+// ---- fast-scroll bar: draggable thumb + date bubble ----
+function pickerGeometry() {
+  const sc = document.getElementById('picker-scroll');
+  const track = document.getElementById('picker-track');
+  const thumb = document.getElementById('picker-thumb');
+  track.style.top = sc.offsetTop + 'px'; track.style.height = sc.clientHeight + 'px';
+  const max = sc.scrollHeight - sc.clientHeight;
+  return { sc, track, thumb, max, room: track.clientHeight - thumb.offsetHeight };
+}
+
+function pickerDateAt(scrollTop) {
+  const t = picker.tiles;
+  if (t.length < 5) return '';
+  const row = t[4].offsetTop - t[0].offsetTop;
+  const i = Math.min(t.length - 1, Math.max(0, Math.floor(scrollTop / row) * 4));
+  return new Date(picker.items[i][1]).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function updatePickerThumb(show) {
+  const g = pickerGeometry();
+  if (g.max <= 0) { g.track.classList.remove('show'); return; }
+  const y = `translateY(${(g.sc.scrollTop / g.max) * g.room}px)`;
+  g.thumb.style.transform = y;
+  document.getElementById('picker-bubble').style.transform = y;
+  if (show) {
+    document.getElementById('picker-bubble').textContent = pickerDateAt(g.sc.scrollTop);
+    g.track.classList.add('show');
+    clearTimeout(picker.hideT);
+    if (!picker.dragging) picker.hideT = setTimeout(() => g.track.classList.remove('show'), 1200);
+  }
+}
 
 function togglePicked(id, tile) {
   const i = picker.selected.indexOf(id);
@@ -397,9 +458,19 @@ function confirmPicker() {
 
 function initPicker() {
   const sc = document.getElementById('picker-scroll');
-  sc.addEventListener('scroll', () => {
-    if (sc.scrollTop + sc.clientHeight > sc.scrollHeight - 400) loadPickerPage();
-  });
+  sc.addEventListener('scroll', () => updatePickerThumb(true));
+  const thumb = document.getElementById('picker-thumb');
+  const drag = (e) => {
+    const g = pickerGeometry();
+    const r = g.track.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (e.clientY - r.top - g.thumb.offsetHeight / 2) / g.room));
+    g.sc.scrollTop = f * g.max;
+  };
+  thumb.addEventListener('pointerdown', (e) => { picker.dragging = true; thumb.setPointerCapture(e.pointerId); drag(e); });
+  thumb.addEventListener('pointermove', (e) => { if (picker.dragging) drag(e); });
+  const end = () => { picker.dragging = false; updatePickerThumb(true); };
+  thumb.addEventListener('pointerup', end);
+  thumb.addEventListener('pointercancel', end);
 }
 
 // Application State & Sample Thai Buddhist Era Data

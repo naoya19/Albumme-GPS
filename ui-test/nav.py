@@ -66,12 +66,20 @@ with sync_playwright() as p:
 
     # in-app gallery picker (grid) with mocked Kotlin side
     pg.evaluate("""window.__imp = null; window.__lists = 0;
-      window.AndroidNative.listImages = (o, l) => { window.__lists++;
-        const n = o === 0 ? l : 5;
-        setTimeout(() => window.onImageList(JSON.stringify(Array.from({length:n}, (_, i) => ({id: o + i + 1, t: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='})))), 10) };
+      const px = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+      window.AndroidNative.listImageIndex = () => setTimeout(() => window.onImageIndex(JSON.stringify(
+        Array.from({length: 400}, (_, i) => [i + 1, Date.UTC(2026, 10, 29) - i * 3600e3 * 6]))), 10);
+      window.AndroidNative.loadThumbs = (ids) => { window.__asked = (window.__asked || 0) + JSON.parse(ids).length;
+        const m = {}; JSON.parse(ids).forEach(i => m[i] = px); setTimeout(() => window.onThumbs(JSON.stringify(m)), 10) };
       window.AndroidNative.importImages = (a, ids) => { window.__imp = [a, JSON.parse(ids)] }; 0""")
     pg.evaluate("id=>openAlbum(id)", top); pg.evaluate("openGalleryPicker('A1')"); pg.wait_for_timeout(300)
-    ok("picker shows a grid of thumbnails", scr() == "screen-picker" and pg.locator("#picker-grid .photo-tile").count() >= 60)
+    ok("picker shows a grid of thumbnails", scr() == "screen-picker" and pg.locator("#picker-grid .photo-tile").count() == 400)
+    ok("only visible tiles load thumbnails", 0 < pg.evaluate("window.__asked") < 200 and pg.locator("#picker-grid img").count() > 0)
+    pg.evaluate("document.getElementById('picker-scroll').scrollTop = 1e6"); pg.wait_for_timeout(400)
+    ok("scrolling to the end loads its thumbnails", pg.evaluate("!!document.querySelector('#picker-grid [data-id=\"400\"] img')"))
+    ok("scroll bar + date bubble show while scrolling", pg.evaluate("document.getElementById('picker-track').classList.contains('show')") and len(pg.inner_text("#picker-bubble")) > 4)
+    pg.evaluate("document.getElementById('picker-scroll').scrollTop = 0"); pg.wait_for_timeout(300)
+    ok("top of list = newest date (29 Nov 2026 = 2569)", "2569" in pg.inner_text("#picker-bubble") and "พ.ย." in pg.inner_text("#picker-bubble"))
     pg.locator("#picker-grid .photo-tile").nth(2).click(); pg.locator("#picker-grid .photo-tile").nth(0).click()
     ok("picker counts selection", "2" in pg.inner_text("#picker-count") and not pg.is_disabled("#picker-ok"))
     pg.locator("#picker-grid .photo-tile").nth(2).click(); ok("tap again unselects", "1" in pg.inner_text("#picker-count"))

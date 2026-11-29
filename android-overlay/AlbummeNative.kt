@@ -100,37 +100,47 @@ class AlbummeNative(private val act: ComponentActivity) {
             if (need.isEmpty()) openPicker() else galleryPerm.launch(need.toTypedArray())
         }
 
-        /** Thumbnails of the phone's photos, camera photos only (DCIM), newest taken first, delivered to window.onImageList. */
-        @JavascriptInterface fun listImages(offset: Int, limit: Int) {
+        /** Camera photos only (DCIM, no screenshots) as [[id, takenMillis]...], newest taken first, to window.onImageIndex. Sorted here, not by the provider. */
+        @JavascriptInterface fun listImageIndex() {
             io.execute {
-                val out = JSONArray()
+                val rows = ArrayList<LongArray>()
                 try {
-                    val base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                    val args = Bundle().apply {
-                        putInt(android.content.ContentResolver.QUERY_ARG_LIMIT, limit)
-                        putInt(android.content.ContentResolver.QUERY_ARG_OFFSET, offset)
-                        putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media._ID))
-                        // camera photos only: DCIM holds them (Camera, OpenCamera...); screenshots are kept out
-                        putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
-                            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Images.Media.RELATIVE_PATH} NOT LIKE ?")
-                        putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("DCIM/%", "DCIM/Screenshots%"))
-                        putInt(android.content.ContentResolver.QUERY_ARG_SORT_DIRECTION, android.content.ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
-                    }
-                    act.contentResolver.query(base, arrayOf(MediaStore.Images.Media._ID), args, null)?.use { c ->
+                    val m = MediaStore.Images.Media
+                    act.contentResolver.query(m.EXTERNAL_CONTENT_URI, arrayOf(m._ID, m.DATE_TAKEN, m.DATE_ADDED, m.DATE_MODIFIED),
+                        "${m.RELATIVE_PATH} LIKE ? AND ${m.RELATIVE_PATH} NOT LIKE ?", arrayOf("DCIM/%", "DCIM/Screenshots%"), null)?.use { c ->
                         while (c.moveToNext()) {
-                            val id = c.getLong(0)
-                            // a failed thumbnail becomes a blank tile, so the page size (and paging) stays exact
-                            val thumb = try {
-                                val bmp = act.contentResolver.loadThumbnail(ContentUris.withAppendedId(base, id), Size(256, 256), null)
-                                val bos = java.io.ByteArrayOutputStream()
-                                bmp.compress(Bitmap.CompressFormat.JPEG, 70, bos)
-                                "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
-                            } catch (_: Exception) { null }
-                            out.put(JSONObject().put("id", id).put("t", thumb ?: TRANSPARENT_PIXEL))
+                            // DATE_TAKEN is often 0/null (copied files): fall back to added, then modified (seconds -> ms)
+                            val t = c.getLong(1).takeIf { it > 0 } ?: (c.getLong(2) * 1000).takeIf { it > 0 } ?: (c.getLong(3) * 1000)
+                            rows.add(longArrayOf(c.getLong(0), t))
                         }
                     }
                 } catch (_: Exception) {}
-                js("window.onImageList(" + JSONObject.quote(out.toString()) + ")")
+                rows.sortWith(compareByDescending<LongArray> { it[1] }.thenByDescending { it[0] })
+                val out = JSONArray()
+                rows.forEach { out.put(JSONArray().put(it[0]).put(it[1])) }
+                js("window.onImageIndex(" + JSONObject.quote(out.toString()) + ")")
+            }
+        }
+
+        /** Thumbnails for the given MediaStore ids as {id: dataUri} to window.onThumbs; a failed one becomes a blank pixel. */
+        @JavascriptInterface fun loadThumbs(idsJson: String) {
+            io.execute {
+                val out = JSONObject()
+                try {
+                    val base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    val ids = JSONArray(idsJson)
+                    for (i in 0 until ids.length()) {
+                        val id = ids.getLong(i)
+                        val thumb = try {
+                            val bmp = act.contentResolver.loadThumbnail(ContentUris.withAppendedId(base, id), Size(256, 256), null)
+                            val bos = java.io.ByteArrayOutputStream()
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 70, bos)
+                            "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+                        } catch (_: Exception) { TRANSPARENT_PIXEL }
+                        out.put(id.toString(), thumb)
+                    }
+                } catch (_: Exception) {}
+                js("window.onThumbs(" + JSONObject.quote(out.toString()) + ")")
             }
         }
 
