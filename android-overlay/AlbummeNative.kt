@@ -33,12 +33,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** Own provider so we never clash with the file provider Tauri generates. */
-class AlbummeFileProvider : FileProvider() {
-    // Files under share/original are reported as generic files, so WhatsApp / Telegram
-    // send them as documents (original bytes, no recompression) instead of as photos.
-    override fun getType(uri: android.net.Uri): String? =
-        if (uri.path?.contains("/share/original/") == true) "application/octet-stream" else super.getType(uri)
-}
+class AlbummeFileProvider : FileProvider()
 
 /**
  * Camera, GPS and Gallery for the web UI. Kotlin only fetches a temp file (+ GPS);
@@ -164,8 +159,7 @@ class AlbummeNative(private val act: ComponentActivity) {
         val mode = o.getString("mode")
         val message = o.optString("message")
         val album = safeName(o.optString("albumName"))
-        val shareRoot = File(act.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
-        val dir = if (mode == "send") File(shareRoot, "original").apply { mkdirs() } else shareRoot
+        val dir = File(act.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
         val intent: Intent
         if (mode == "text") {
             intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
@@ -173,7 +167,8 @@ class AlbummeNative(private val act: ComponentActivity) {
             val paths = o.getJSONArray("paths")
             val files = (0 until paths.length()).map { i ->
                 val src = File(paths.getString(i))
-                val ext = src.extension.ifEmpty { "jpg" }.lowercase()
+                // Albummy v1.1.8 shared ".jpeg" files and Telegram then sent them as files, not photos
+                val ext = src.extension.ifEmpty { "jpg" }.lowercase().let { if (it == "jpg") "jpeg" else it }
                 if (mode == "lineImage") lineJpeg(src, File(dir, "${album}_LINE_${System.currentTimeMillis()}.jpg"))
                 // Telegram sends any URI ending ".jpg" as a compressed photo; ".jpeg" + a non-image type goes as a file.
                 else src.copyTo(File(dir, "${album}_${(i + 1).toString().padStart(3, '0')}.${if (ext == "jpg") "jpeg" else ext}"), true)
@@ -181,7 +176,8 @@ class AlbummeNative(private val act: ComponentActivity) {
             val uris = ArrayList(files.map { FileProvider.getUriForFile(act, act.packageName + ".albummefiles", it) })
             intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
                      else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            intent.type = if (mode == "lineImage") "image/jpeg" else "application/octet-stream"
+            intent.type = if (mode == "lineImage") "image/jpeg"
+                          else MimeTypeMap.getSingleton().getMimeTypeFromExtension(files[0].extension) ?: "*/*"
             if (mode == "send" && message.isNotEmpty()) intent.putExtra(Intent.EXTRA_TEXT, message)
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
