@@ -25,8 +25,19 @@ with sync_playwright() as p:
     idx = lambda: pg.evaluate("state.viewerIndex")
     def swipe(dx, dy=0):
         pg.evaluate("""([dx,dy])=>{const s=document.getElementById('viewer-stage');
-          const t=(type,x,y)=>s.dispatchEvent(new TouchEvent(type,{bubbles:true,touches:type==='touchend'?[]:[new Touch({identifier:1,target:s,clientX:x,clientY:y})],changedTouches:[new Touch({identifier:1,target:s,clientX:x,clientY:y})]}));
-          t('touchstart',200,300); t('touchend',200+dx,300+dy)}""", [dx, dy])
+          const ev=(type,x,y)=>s.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[new Touch({identifier:1,target:s,clientX:x,clientY:y})],changedTouches:[new Touch({identifier:1,target:s,clientX:x,clientY:y})]}));
+          ev('touchstart',200,300); ev('touchmove',200+dx/2,300+dy/2); ev('touchmove',200+dx,300+dy); ev('touchend',200+dx,300+dy)}""", [dx, dy])
+        pg.wait_for_timeout(450)
+    ok("neighbour photo preloaded on the right", pg.evaluate("document.getElementById('viewer-next').getAttribute('src')") is not None)
+    pg.evaluate("""(()=>{const s=document.getElementById('viewer-stage'); const T=(x)=>new Touch({identifier:1,target:s,clientX:x,clientY:300});
+      s.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[T(200)],changedTouches:[T(200)]}));
+      s.dispatchEvent(new TouchEvent('touchmove',{bubbles:true,cancelable:true,touches:[T(120)],changedTouches:[T(120)]}))})()""")
+    ok("photo follows the finger while dragging", "translateX(-80px)" in pg.evaluate("document.getElementById('viewer-image').style.transform")
+       and "translateX(" in pg.evaluate("document.getElementById('viewer-next').style.transform"))
+    pg.wait_for_timeout(400)  # a slow, short drag is not a flick
+    pg.evaluate("""(()=>{const s=document.getElementById('viewer-stage'); const T=(x)=>new Touch({identifier:1,target:s,clientX:x,clientY:300});
+      s.dispatchEvent(new TouchEvent('touchend',{bubbles:true,touches:[],changedTouches:[T(195)]}))})()"""); pg.wait_for_timeout(450)
+    ok("short drag snaps back", idx() == 0 and pg.evaluate("document.getElementById('viewer-image').style.transform") == "")
     swipe(-120); ok("swipe left -> next photo", idx() == 1)
     swipe(120); ok("swipe right -> previous photo", idx() == 0)
     swipe(120); ok("no swipe past first photo", idx() == 0)
@@ -40,8 +51,9 @@ with sync_playwright() as p:
     touch("touchstart", [[150, 400], [250, 400]]); touch("touchmove", [[100, 400], [300, 400]]); touch("touchend", [[100, 400], [300, 400]])
     ok(f"pinch out zooms the photo (x{scale():.1f})", scale() > 1.5)
     swipe(-120); ok("no photo change while zoomed", idx() == 0)
+    pg.evaluate("vz.x = 0; vz.y = 0; applyViewerZoom()")
     touch("touchstart", [[200, 400]]); touch("touchmove", [[230, 420]]); touch("touchend", [[230, 420]])
-    ok("one finger drags zoomed photo", pg.evaluate("vz.x") == 30 or pg.evaluate("vz.x") > 0)
+    ok("one finger drags zoomed photo", pg.evaluate("vz.x") > 0)
     pg.evaluate("resetViewerZoom()"); ok("zoom reset", scale() == 1)
     ok("page itself cannot pinch-zoom", "user-scalable=no" in pg.evaluate("document.querySelector('meta[name=viewport]').content"))
 

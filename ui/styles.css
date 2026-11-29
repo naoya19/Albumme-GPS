@@ -1011,3 +1011,12 @@ body { touch-action: pan-x pan-y; }
 /* In-app gallery picker */
 .photo-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
 #screen-picker .photo-tile { border-radius: 4px; }
+
+/* Neighbour photos for the swipe carousel */
+.viewer-stage img.viewer-side {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  max-width: none; max-height: none; object-fit: contain; pointer-events: none;
+  transform: translateX(-100%); visibility: hidden; will-change: transform;
+}
+.viewer-stage img.viewer-side#viewer-next { transform: translateX(100%); }
+.viewer-stage img#viewer-image { will-change: transform; }

@@ -207,9 +207,11 @@
       </header>
 
       <div class="viewer-stage" id="viewer-stage">
-        <button class="viewer-nav-arrow prev" onclick="stepViewer(-1)" aria-label="รูปก่อนหน้า">‹</button>
+        <img id="viewer-prev" class="viewer-side" alt="" />
+        <button class="viewer-nav-arrow prev" onclick="commitViewerSlide(-1)" aria-label="รูปก่อนหน้า">‹</button>
         <img id="viewer-image" src="" alt="รูปถ่ายหน้างาน" onclick="toggleViewerFull()" />
-        <button class="viewer-nav-arrow next" onclick="stepViewer(1)" aria-label="รูปถัดไป">›</button>
+        <img id="viewer-next" class="viewer-side" alt="" />
+        <button class="viewer-nav-arrow next" onclick="commitViewerSlide(1)" aria-label="รูปถัดไป">›</button>
       </div>
 
       <div class="viewer-bottom-sheet">

@@ -807,6 +807,7 @@ function renderViewer() {
   const img = document.getElementById('viewer-image');
   resetViewerZoom();
   img.src = photo.src;
+  setViewerSides();
 
   document.getElementById('viewer-counter').textContent = `${state.viewerIndex + 1} / ${state.viewerPhotoIds.length}`;
   document.getElementById('viewer-comment-input').value = photo.comment || '';
@@ -855,18 +856,61 @@ function toggleViewerZoom() {
   if (vz.s > 1) resetViewerZoom(); else { vz.s = 2.5; applyViewerZoom(); }
 }
 
+// Neighbour photos sit left/right of the current one so a drag moves them together (like the system gallery).
+const vSlide = { busy: false, axis: null, dx: 0, t0: 0 };
+const viewerEls = () => [document.getElementById('viewer-prev'), document.getElementById('viewer-image'), document.getElementById('viewer-next')];
+const hasViewerNeighbour = (dir) => { const n = state.viewerIndex + dir; return n >= 0 && n < state.viewerPhotoIds.length; };
+
+function setViewerSides() {
+  const [prev, , next] = viewerEls();
+  [[prev, -1], [next, 1]].forEach(([el, d]) => {
+    const p = hasViewerNeighbour(d) && state.photos.find(x => x.id === state.viewerPhotoIds[state.viewerIndex + d]);
+    if (p) { if (el.getAttribute('src') !== p.src) el.src = p.src; el.style.visibility = 'visible'; }
+    else { el.removeAttribute('src'); el.style.visibility = 'hidden'; }
+  });
+}
+
+function slideViewer(dx, animate) {
+  const W = document.getElementById('viewer-stage').clientWidth;
+  const [prev, cur, next] = viewerEls();
+  [[prev, dx - W], [cur, dx], [next, dx + W]].forEach(([el, x]) => {
+    el.style.transition = animate ? 'transform 0.22s ease-out' : 'none';
+    el.style.transform = `translateX(${x}px)`;
+  });
+}
+
+// Finish a swipe/arrow press: glide the neighbour in, then switch photo.
+function commitViewerSlide(dir, fromDx = 0) {
+  if (vSlide.busy || !hasViewerNeighbour(dir)) return;
+  vSlide.busy = true;
+  const W = document.getElementById('viewer-stage').clientWidth;
+  slideViewer(fromDx, false);
+  void document.getElementById('viewer-image').offsetWidth; // apply start position before animating
+  slideViewer(-dir * W, true);
+  setTimeout(async () => {
+    const p = state.photos.find(x => x.id === state.viewerPhotoIds[state.viewerIndex + dir]);
+    if (p) { const pre = new Image(); pre.src = p.src; try { await pre.decode(); } catch (_) {} }
+    state.viewerIndex += dir;
+    viewerEls().forEach(el => { el.style.transition = 'none'; el.style.transform = ''; });
+    renderViewer();
+    vSlide.busy = false;
+  }, 230);
+}
+
 function initViewerSwipe() {
   const stage = document.getElementById('viewer-stage');
   const img = document.getElementById('viewer-image');
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   let x0 = 0, y0 = 0, lx = 0, ly = 0, d0 = 0, s0 = 1, multi = false;
   stage.addEventListener('touchstart', e => {
+    if (vSlide.busy) return;
     img.style.transition = 'none';
     if (e.touches.length > 1) { multi = true; d0 = dist(e.touches); s0 = vz.s; }
-    else { x0 = lx = e.touches[0].clientX; y0 = ly = e.touches[0].clientY; }
+    else { x0 = lx = e.touches[0].clientX; y0 = ly = e.touches[0].clientY; vSlide.axis = null; vSlide.dx = 0; vSlide.t0 = Date.now(); }
   }, { passive: true });
   stage.addEventListener('touchmove', e => {
     e.preventDefault();
+    if (vSlide.busy) return;
     if (e.touches.length > 1) {
       vz.s = Math.min(5, Math.max(1, s0 * dist(e.touches) / d0));
     } else if (vz.s > 1 && !multi) {
@@ -875,18 +919,33 @@ function initViewerSwipe() {
       vz.x = Math.min(mx, Math.max(-mx, vz.x + t.clientX - lx));
       vz.y = Math.min(my, Math.max(-my, vz.y + t.clientY - ly));
       lx = t.clientX; ly = t.clientY;
+    } else if (!multi) {
+      const t = e.touches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+      if (!vSlide.axis && Math.hypot(dx, dy) > 8) vSlide.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (vSlide.axis === 'x') {
+        // no photo on that side: resist
+        vSlide.dx = hasViewerNeighbour(dx < 0 ? 1 : -1) ? dx : dx * 0.3;
+        slideViewer(vSlide.dx, false);
+      }
+      return;
     }
     if (vz.s === 1) { vz.x = 0; vz.y = 0; }
     applyViewerZoom();
   }, { passive: false });
   stage.addEventListener('touchend', e => {
     if (e.touches.length) return;
+    if (vSlide.busy) return;
     img.style.transition = '';
-    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
     const wasMulti = multi; multi = false;
     if (vz.s < 1.05) resetViewerZoom();
     if (wasMulti || vz.s > 1) return;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) stepViewer(dx < 0 ? 1 : -1);
+    if (vSlide.axis === 'x') {
+      const dx = vSlide.dx, W = stage.clientWidth, v = Math.abs(dx) / Math.max(1, Date.now() - vSlide.t0);
+      const dir = dx < 0 ? 1 : -1;
+      if (hasViewerNeighbour(dir) && (Math.abs(dx) > W * 0.2 || v > 0.5)) commitViewerSlide(dir, dx);
+      else { slideViewer(0, true); setTimeout(() => viewerEls().forEach(el => { el.style.transition = 'none'; el.style.transform = ''; }), 230); }
+    }
+    vSlide.axis = null;
   }, { passive: true });
 }
 
