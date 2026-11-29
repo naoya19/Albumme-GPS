@@ -1,6 +1,7 @@
 package __PKG__
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
@@ -121,6 +123,8 @@ class AlbummeNative(private val act: ComponentActivity) {
         io.execute {
             val loc = currentFix()
             val addr = loc?.let { geocode(it) }
+            if (loc != null) writeGps(f, loc)
+            exportToPictures(f)
             val item = JSONObject().put("path", f.absolutePath)
             if (loc != null) item.put("lat", loc.latitude).put("lng", loc.longitude)
             if (addr != null) item.put("address", addr)
@@ -176,8 +180,7 @@ class AlbummeNative(private val act: ComponentActivity) {
             val uris = ArrayList(files.map { FileProvider.getUriForFile(act, act.packageName + ".albummefiles", it) })
             intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
                      else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            intent.type = if (mode == "lineImage") "image/jpeg"
-                          else MimeTypeMap.getSingleton().getMimeTypeFromExtension(files[0].extension) ?: "*/*"
+            intent.type = if (mode == "lineImage") "image/jpeg" else "*/*" // not "image/*": Telegram/WhatsApp then send the original file, not a recompressed photo
             if (mode == "send" && message.isNotEmpty()) intent.putExtra(Intent.EXTRA_TEXT, message)
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -197,6 +200,43 @@ class AlbummeNative(private val act: ComponentActivity) {
         dest.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
         bmp.recycle()
         return dest
+    }
+
+    private fun dms(v: Double): String {
+        val a = Math.abs(v); val d = a.toInt(); val m = ((a - d) * 60).toInt()
+        val sec = ((a - d) * 60 - m) * 60
+        return "$d/1,$m/1,${(sec * 10000).toLong()}/10000"
+    }
+
+    /** Puts the position into the JPEG itself, so gallery apps and shared originals carry it. */
+    private fun writeGps(f: File, l: Location) {
+        try {
+            val e = ExifInterface(f.absolutePath)
+            e.setAttribute(ExifInterface.TAG_GPS_LATITUDE, dms(l.latitude))
+            e.setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, if (l.latitude >= 0) "N" else "S")
+            e.setAttribute(ExifInterface.TAG_GPS_LONGITUDE, dms(l.longitude))
+            e.setAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF, if (l.longitude >= 0) "E" else "W")
+            e.saveAttributes()
+        } catch (_: Exception) {}
+    }
+
+    /** Copy of every camera photo in the phone's Pictures/Albumme GPS (visible in Gallery, survives uninstall). */
+    private fun exportToPictures(f: File) {
+        // shortcut: Android 10+ only (MediaStore RELATIVE_PATH); older phones just skip the copy
+        if (Build.VERSION.SDK_INT < 29) return
+        try {
+            val name = "Albumme_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date()) + ".jpg"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Albumme GPS")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val cr = act.contentResolver
+            val uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
+            cr.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } }
+            cr.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        } catch (_: Exception) {}
     }
 
     private fun deliver(r: JSONObject) {
