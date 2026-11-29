@@ -365,7 +365,7 @@ window.onImageList = (json) => {
   picker.done = list.length < PICKER_PAGE;
   picker.loading = false;
   document.getElementById('picker-status').textContent =
-    picker.done ? (picker.offset ? '' : 'ไม่พบรูปในเครื่อง (ตรวจสิทธิ์เข้าถึงรูปภาพ)') : '';
+    picker.done ? (picker.offset ? '' : 'ไม่พบรูปที่ถ่ายจากกล้องในเครื่อง (ตรวจสิทธิ์เข้าถึงรูปภาพ)') : '';
   // short first page on a tall screen: keep filling until the list scrolls
   const sc = document.getElementById('picker-scroll');
   if (!picker.done && sc.scrollHeight <= sc.clientHeight + 50) loadPickerPage();

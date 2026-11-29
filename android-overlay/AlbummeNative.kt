@@ -100,7 +100,7 @@ class AlbummeNative(private val act: ComponentActivity) {
             if (need.isEmpty()) openPicker() else galleryPerm.launch(need.toTypedArray())
         }
 
-        /** Thumbnails of the phone's photos, most recently added first (camera, screenshots and downloads all land on top), delivered to window.onImageList. */
+        /** Thumbnails of the phone's photos, camera photos only (DCIM), newest taken first, delivered to window.onImageList. */
         @JavascriptInterface fun listImages(offset: Int, limit: Int) {
             io.execute {
                 val out = JSONArray()
@@ -109,7 +109,11 @@ class AlbummeNative(private val act: ComponentActivity) {
                     val args = Bundle().apply {
                         putInt(android.content.ContentResolver.QUERY_ARG_LIMIT, limit)
                         putInt(android.content.ContentResolver.QUERY_ARG_OFFSET, offset)
-                        putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media._ID))
+                        putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media._ID))
+                        // camera photos only: DCIM holds them (Camera, OpenCamera...); screenshots are kept out
+                        putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
+                            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Images.Media.RELATIVE_PATH} NOT LIKE ?")
+                        putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("DCIM/%", "DCIM/Screenshots%"))
                         putInt(android.content.ContentResolver.QUERY_ARG_SORT_DIRECTION, android.content.ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
                     }
                     act.contentResolver.query(base, arrayOf(MediaStore.Images.Media._ID), args, null)?.use { c ->
