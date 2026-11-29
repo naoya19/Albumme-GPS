@@ -67,8 +67,8 @@ class AlbummeNative(private val act: ComponentActivity) {
     }
 
     inner class Bridge {
-        @JavascriptInterface fun takePhoto(albumId: String) = act.runOnUiThread {
-            prefs.edit().putString("album", albumId).apply()
+        @JavascriptInterface fun takePhoto(albumId: String, albumNames: String) = act.runOnUiThread {
+            prefs.edit().putString("album", albumId).putString("names", albumNames).apply()
             if (hasLocationPermission()) launchCamera()
             else locationPerm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
@@ -117,6 +117,7 @@ class AlbummeNative(private val act: ComponentActivity) {
     private fun onCamera(ok: Boolean) {
         val f = File(prefs.getString("file", "") ?: "")
         val album = prefs.getString("album", "") ?: ""
+        val names = prefs.getString("names", "[]") ?: "[]"
         prefs.edit().remove("file").apply()
         if (!ok || !f.isFile || f.length() == 0L) { f.delete(); return }
         js("showToast('กำลังหาพิกัด GPS...')")
@@ -124,7 +125,7 @@ class AlbummeNative(private val act: ComponentActivity) {
             val loc = currentFix()
             val addr = loc?.let { geocode(it) }
             if (loc != null) writeGps(f, loc)
-            exportToPictures(f)
+            exportToPictures(f, names)
             val item = JSONObject().put("path", f.absolutePath)
             if (loc != null) item.put("lat", loc.latitude).put("lng", loc.longitude)
             if (addr != null) item.put("address", addr)
@@ -220,19 +221,35 @@ class AlbummeNative(private val act: ComponentActivity) {
         } catch (_: Exception) {}
     }
 
-    /** Copy of every camera photo in the phone's Pictures/Albumme GPS (visible in Gallery, survives uninstall). */
-    private fun exportToPictures(f: File) {
+    private fun folderName(n: String) = n.replace(Regex("[\\\\/:*?\"<>|]"), "").trim().trimEnd('.').ifEmpty { "album" }
+
+    /**
+     * Copy of every camera photo in the phone's Pictures (visible in Gallery, survives uninstall):
+     * Pictures/Albumme GPS/<album>/<sub album>/<album>-<sub album>-001.jpg, numbered per folder.
+     */
+    private fun exportToPictures(f: File, namesJson: String) {
         // shortcut: Android 10+ only (MediaStore RELATIVE_PATH); older phones just skip the copy
         if (Build.VERSION.SDK_INT < 29) return
         try {
-            val name = "Albumme_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date()) + ".jpg"
+            val arr = JSONArray(namesJson)
+            val folders = (0 until arr.length()).map { folderName(arr.getString(it)) }
+            val rel = ("Pictures/Albumme GPS/" + folders.joinToString("/")).trimEnd('/') + "/"
+            val base = folders.joinToString("-").ifEmpty { "Albumme" }
+            val cr = act.contentResolver
+            var next = 1
+            cr.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media.DISPLAY_NAME),
+                "${MediaStore.Images.Media.RELATIVE_PATH} = ?", arrayOf(rel), null
+            )?.use { c ->
+                val re = Regex("^" + Regex.escape(base) + "-(\\d+)\\.jpg$")
+                while (c.moveToNext()) re.find(c.getString(0))?.let { next = maxOf(next, it.groupValues[1].toInt() + 1) }
+            }
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.DISPLAY_NAME, "$base-${next.toString().padStart(3, '0')}.jpg")
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Albumme GPS")
+                put(MediaStore.Images.Media.RELATIVE_PATH, rel)
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
-            val cr = act.contentResolver
             val uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
             cr.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } }
             cr.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)

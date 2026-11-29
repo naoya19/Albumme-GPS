@@ -65,10 +65,12 @@ with sync_playwright() as p:
     ev(f"openAlbumContextMenu('{top['id']}')"); ev(f"executeDeleteAlbum('{top['id']}')"); page.wait_for_timeout(300)
     ev("takePhoto = null; AndroidBridge.takePhoto('x')")
     # Kotlin layer present: results are drained and sent to Rust import_photo, share stays honest
-    ev("""window.AndroidNative = { takePhoto(a){ window.__took = a }, drain(){ return JSON.stringify([
+    ev("""window.AndroidNative = { takePhoto(a, n){ window.__took = a; window.__names = n }, drain(){ return JSON.stringify([
         {albumId:'%s', kind:'camera', items:[{path:'/tmp/a.jpg', lat:13.8, lng:100.5, address:'ถ.พหลโยธิน'}]},
         {albumId:'%s', kind:'gallery', items:[{path:'/tmp/b.jpg'}], skipped:0}]) } }""" % (top['id'], top['id']))
     ev("AndroidBridge.takePhoto('alb1')"); check(page.evaluate("window.__took") == "alb1", "takePhoto reaches Kotlin bridge")
+    sub = page.evaluate("(()=>{const s=state.albums.find(a=>a.parentId); return s && {id:s.id, names:albumNamePath(s.id), parent: state.albums.find(a=>a.id===s.parentId).name, name:s.name}})()")
+    if sub: check(sub["names"] == [sub["parent"], sub["name"]], f"album path for folder/file names {sub['names']}")
     ev("AndroidBridge.shareGeneral(['x'])")
     check("ระบบแชร์" not in page.evaluate("document.getElementById('toast').textContent"), "share does not fake success while native share is missing")
     # share: same payloads as Albummy v1.1.8 (chooser, image + comment + maps link)
@@ -79,8 +81,10 @@ with sync_playwright() as p:
     ev("AndroidBridge.shareLine(__ids[0], 'image_only')"); ev("AndroidBridge.shareLine(__ids[0], 'text')"); ev("AndroidBridge.shareLine(__ids[1], 'text')")
     sh = page.evaluate("window.__shared")
     link = "https://www.google.com/maps/search/?api=1&query=13.5,100.25"
-    check(len(sh) == 4 and sh[0]["mode"] == "send" and sh[0]["message"] == "หมายเหตุ\n\n" + link and len(sh[0]["paths"]) == 1, f"single share = comment + maps link {sh[0]}")
-    check(sh[1]["message"] == "รูปที่ 1\nหมายเหตุ\n\n" + link + "\n\nรูปที่ 2" and len(sh[1]["paths"]) == 2, f"multi share message {sh[1]['message']!r}")
+    when = page.evaluate("__ids.map(id => { const p = state.photos.find(x => x.id === id); return `ถ่ายเมื่อ ${p.dateLabel} เวลา ${p.timeLabel}` })")
+    check(all("ถ่ายเมื่อ" in w and "None" not in w for w in when), f"photos carry taken-at labels {when}")
+    check(len(sh) == 4 and sh[0]["mode"] == "send" and sh[0]["message"] == "หมายเหตุ\n\n" + when[0] + "\n\n" + link and len(sh[0]["paths"]) == 1, f"single share = comment + maps link {sh[0]}")
+    check(sh[1]["message"] == "รูปที่ 1\nหมายเหตุ\n\n" + when[0] + "\n\n" + link + "\n\nรูปที่ 2\n" + when[1] and len(sh[1]["paths"]) == 2, f"multi share message {sh[1]['message']!r}")
     check(sh[2]["mode"] == "lineImage" and "message" not in sh[2], "LINE picture-only sends no text")
     check(sh[3]["mode"] == "text" and sh[3]["message"] == "หมายเหตุ\n\n" + link, "LINE text = comment + location")
     check("ยังไม่มีคอมเมนต์" in page.evaluate("document.getElementById('toast').textContent"), "LINE text with nothing to send says so")

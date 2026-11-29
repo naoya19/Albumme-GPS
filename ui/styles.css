@@ -702,7 +702,7 @@ body[data-theme="dark"] .fab-pill {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  touch-action: pan-y pinch-zoom;
+  touch-action: none;
 }
 
 .viewer-stage img {
@@ -713,7 +713,6 @@ body[data-theme="dark"] .fab-pill {
 }
 
 .viewer-stage img.zoomed {
-  transform: scale(2);
   cursor: zoom-out;
 }
 
@@ -1002,3 +1001,6 @@ body[data-theme="dark"] .fab-pill {
 #screen-viewer.viewer-full .viewer-topbar,
 #screen-viewer.viewer-full .viewer-bottom-sheet,
 #screen-viewer.viewer-full .viewer-nav-arrow { display: none; }
+
+/* No page-level pinch zoom: only the photo zooms */
+body { touch-action: pan-x pan-y; }

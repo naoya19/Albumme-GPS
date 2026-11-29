@@ -194,11 +194,25 @@ const shareMessage = (p) => [
   p.lat != null && p.lng != null ? `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}` : '',
 ].filter(Boolean).join('\n\n');
 
+// General share only: comment, when it was taken, map link.
+const generalShareMessage = (p) => [
+  (p.comment || '').trim(),
+  p.dateLabel ? `ถ่ายเมื่อ ${p.dateLabel} เวลา ${p.timeLabel || ''}`.trim() : '',
+  p.lat != null && p.lng != null ? `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}` : '',
+].filter(Boolean).join('\n\n');
+
+// ["สส.2021","เสาไฟ"] = main album, then sub album (used for Pictures folders and file names)
+function albumNamePath(albumId) {
+  const names = [];
+  for (let a = state.albums.find(x => x.id === albumId); a; a = state.albums.find(x => x.id === a.parentId)) names.unshift(a.name);
+  return names;
+}
+
 const AndroidBridge = {
   takePhoto: (albumId) => {
     if (nativeNotReady('takePhoto')) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
     if (window.AndroidNative && window.AndroidNative.takePhoto) {
-      window.AndroidNative.takePhoto(albumId);
+      window.AndroidNative.takePhoto(albumId, JSON.stringify(albumNamePath(albumId)));
     } else {
       simulateAddPhoto(albumId, true);
     }
@@ -219,8 +233,8 @@ const AndroidBridge = {
     if (!photos.length) return;
     const albumName = (state.albums.find(a => a.id === photos[0].albumId) || {}).name || 'photo';
     const message = single
-      ? shareMessage(photos[0])
-      : photos.map((p, i) => [`รูปที่ ${i + 1}`, shareMessage(p)].filter(Boolean).join('\n')).join('\n\n');
+      ? generalShareMessage(photos[0])
+      : photos.map((p, i) => [`รูปที่ ${i + 1}`, generalShareMessage(p)].filter(Boolean).join('\n')).join('\n\n');
     window.AndroidNative.share(JSON.stringify({
       mode: 'send', albumName, message, paths: photos.map(p => p.path),
       title: single ? 'แชร์รูป คอมเมนต์ และตำแหน่ง' : albumName,
@@ -724,7 +738,7 @@ function renderViewer() {
   if (!photo) return closeViewer();
 
   const img = document.getElementById('viewer-image');
-  img.classList.remove('zoomed');
+  resetViewerZoom();
   img.src = photo.src;
 
   document.getElementById('viewer-counter').textContent = `${state.viewerIndex + 1} / ${state.viewerPhotoIds.length}`;
@@ -762,23 +776,51 @@ function toggleViewerFull() {
   document.getElementById('screen-viewer').classList.toggle('viewer-full');
 }
 
-// Swipe left/right to change photo (ignored while zoomed or pinching).
-function initViewerSwipe() {
-  const stage = document.getElementById('viewer-stage');
-  let x0 = 0, y0 = 0, multi = false;
-  stage.addEventListener('touchstart', e => {
-    multi = e.touches.length > 1;
-    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
-  }, { passive: true });
-  stage.addEventListener('touchend', e => {
-    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
-    if (multi || document.getElementById('viewer-image').classList.contains('zoomed')) return;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) stepViewer(dx < 0 ? 1 : -1);
-  }, { passive: true });
+// Photo gestures: pinch to zoom (1x-5x), drag when zoomed, swipe to change photo at 1x.
+const vz = { s: 1, x: 0, y: 0 };
+function applyViewerZoom() {
+  const img = document.getElementById('viewer-image');
+  img.style.transform = vz.s === 1 && !vz.x && !vz.y ? '' : `translate(${vz.x}px, ${vz.y}px) scale(${vz.s})`;
+  img.classList.toggle('zoomed', vz.s > 1.01);
+}
+function resetViewerZoom() { vz.s = 1; vz.x = 0; vz.y = 0; applyViewerZoom(); }
+function toggleViewerZoom() {
+  if (vz.s > 1) resetViewerZoom(); else { vz.s = 2.5; applyViewerZoom(); }
 }
 
-function toggleViewerZoom() {
-  document.getElementById('viewer-image').classList.toggle('zoomed');
+function initViewerSwipe() {
+  const stage = document.getElementById('viewer-stage');
+  const img = document.getElementById('viewer-image');
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  let x0 = 0, y0 = 0, lx = 0, ly = 0, d0 = 0, s0 = 1, multi = false;
+  stage.addEventListener('touchstart', e => {
+    img.style.transition = 'none';
+    if (e.touches.length > 1) { multi = true; d0 = dist(e.touches); s0 = vz.s; }
+    else { x0 = lx = e.touches[0].clientX; y0 = ly = e.touches[0].clientY; }
+  }, { passive: true });
+  stage.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (e.touches.length > 1) {
+      vz.s = Math.min(5, Math.max(1, s0 * dist(e.touches) / d0));
+    } else if (vz.s > 1 && !multi) {
+      const t = e.touches[0];
+      const mx = img.clientWidth * (vz.s - 1) / 2, my = img.clientHeight * (vz.s - 1) / 2;
+      vz.x = Math.min(mx, Math.max(-mx, vz.x + t.clientX - lx));
+      vz.y = Math.min(my, Math.max(-my, vz.y + t.clientY - ly));
+      lx = t.clientX; ly = t.clientY;
+    }
+    if (vz.s === 1) { vz.x = 0; vz.y = 0; }
+    applyViewerZoom();
+  }, { passive: false });
+  stage.addEventListener('touchend', e => {
+    if (e.touches.length) return;
+    img.style.transition = '';
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    const wasMulti = multi; multi = false;
+    if (vz.s < 1.05) resetViewerZoom();
+    if (wasMulti || vz.s > 1) return;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) stepViewer(dx < 0 ? 1 : -1);
+  }, { passive: true });
 }
 
 function closeViewer() {

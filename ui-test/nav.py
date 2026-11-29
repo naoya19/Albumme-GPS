@@ -32,6 +32,19 @@ with sync_playwright() as p:
     swipe(120); ok("no swipe past first photo", idx() == 0)
     swipe(-120, 200); ok("mostly-vertical drag does not change photo", idx() == 0)
 
+    def touch(type, pts):
+        pg.evaluate("""([type,pts])=>{const s=document.getElementById('viewer-stage');
+          const T=pts.map((p,i)=>new Touch({identifier:i+1,target:s,clientX:p[0],clientY:p[1]}));
+          s.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:T,changedTouches:T}))}""", [type, pts])
+    scale = lambda: pg.evaluate("vz.s")
+    touch("touchstart", [[150, 400], [250, 400]]); touch("touchmove", [[100, 400], [300, 400]]); touch("touchend", [[100, 400], [300, 400]])
+    ok(f"pinch out zooms the photo (x{scale():.1f})", scale() > 1.5)
+    swipe(-120); ok("no photo change while zoomed", idx() == 0)
+    touch("touchstart", [[200, 400]]); touch("touchmove", [[230, 420]]); touch("touchend", [[230, 420]])
+    ok("one finger drags zoomed photo", pg.evaluate("vz.x") == 30 or pg.evaluate("vz.x") > 0)
+    pg.evaluate("resetViewerZoom()"); ok("zoom reset", scale() == 1)
+    ok("page itself cannot pinch-zoom", "user-scalable=no" in pg.evaluate("document.querySelector('meta[name=viewport]').content"))
+
     pg.click("#viewer-image"); ok("tap photo -> full screen", pg.evaluate("document.getElementById('screen-viewer').classList.contains('viewer-full')"))
     ok("bars hidden in full screen", not pg.is_visible(".viewer-topbar"))
     back(); ok("back leaves full screen first", scr() == "screen-viewer" and not pg.evaluate("document.getElementById('screen-viewer').classList.contains('viewer-full')"))
