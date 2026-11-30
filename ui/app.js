@@ -343,10 +343,20 @@ function openPaywall(reason) {
     <ul class="plan-perks"><li>อัลบั้มหลักและอัลบั้มย่อยไม่จำกัด</li><li>แชร์ ย้ายรูปข้ามอัลบั้ม และกู้คืนข้อมูลสำรอง</li><li>รูปในอัลบั้มไม่จำกัด</li></ul>
     <div id="plan-list">${PLANS.map(row).join('')}</div>
     <button class="btn btn-primary" id="pay-btn" style="width:100%; margin-top:12px;">จ่ายด้วย QR พร้อมเพย์</button>
-    <div id="pay-box"></div>
+    <div id="pay-box"></div><div id="my-code"></div>
     <p class="plan-help">ได้รับรหัสแล้ว? ใส่รหัสเพื่อเปิดใช้งาน</p>
     <textarea id="code-input" rows="2" placeholder="วางรหัสเปิดใช้งานที่นี่" style="width:100%"></textarea>
     <button class="btn" id="activate-btn" style="width:100%; margin-top:8px;">เปิดใช้งาน</button>`);
+  if (isPremium() && tauri) tauri.core.invoke('saved_license').then(code => {
+    const box = document.getElementById('my-code');
+    if (!code || !box) return;
+    box.innerHTML = '<p class="plan-help">รหัสเปิดใช้งานของคุณ เก็บไว้ใช้ตอนติดตั้งแอพใหม่</p><p class="pay-device" style="word-break:break-all"></p><button class="btn" style="width:100%">คัดลอกรหัสเปิดใช้งาน</button>';
+    box.querySelector('p.pay-device').textContent = code;
+    box.querySelector('button').onclick = async () => {
+      try { await navigator.clipboard.writeText(code); showToast('คัดลอกรหัสเปิดใช้งานแล้ว'); }
+      catch (_) { showToast('กดค้างที่รหัสเพื่อคัดลอก'); }
+    };
+  }).catch(() => {});
   document.querySelectorAll('#plan-list .plan-row').forEach(b => b.onclick = () => {
     premium.plan = b.dataset.id;
     document.querySelectorAll('#plan-list .plan-row').forEach(x => x.classList.toggle('on', x === b));

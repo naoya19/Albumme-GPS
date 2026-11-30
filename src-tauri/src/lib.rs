@@ -86,6 +86,12 @@ fn license_status(app: State<App>, device: String) -> Result<i64, String> {
     Ok(until)
 }
 
+/// The saved activation code, so the customer can keep a copy (empty if none).
+#[tauri::command]
+fn saved_license(app: State<App>) -> Result<String, String> {
+    Ok(fs::read_to_string(app.dir.join("license.txt")).unwrap_or_default())
+}
+
 /// Unlocks Premium with a code issued for this device after payment.
 #[tauri::command]
 fn activate(app: State<App>, code: String, device: String) -> Result<i64, String> {
@@ -239,7 +245,7 @@ fn open_app_with(dir: PathBuf, keys: Vec<[u8; 32]>) -> Result<App, Error> {
 
 fn with_commands<R: tauri::Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.invoke_handler(tauri::generate_handler![
-        load, license_status, activate, payment_qr, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
+        load, license_status, saved_license, activate, payment_qr, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
         trash, restore, delete_forever, empty_trash, move_photos
     ])
 }
@@ -361,6 +367,7 @@ mod tests {
         call(&w, "create_album", json!({"name": "4th", "parentId": null})).unwrap();
 
         // after a restart the saved license is re-checked
+        assert_eq!(call(&w, "saved_license", json!({})).unwrap(), json!(code));
         assert_eq!(call(&w, "license_status", json!({"device": "DEV1"})).unwrap(), until);
         assert_eq!(call(&w, "license_status", json!({"device": "STOLEN"})).unwrap(), json!(0));
         assert_eq!(call(&w, "create_album", json!({"name": "5th", "parentId": null})).unwrap_err(), json!("LIMIT_ALBUMS"));
