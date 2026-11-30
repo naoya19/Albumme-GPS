@@ -202,6 +202,7 @@ class AlbummeNative(private val act: ComponentActivity) {
         val f = File(pendingDir(), "cam-${System.currentTimeMillis()}.jpg")
         prefs.edit().putString("file", f.absolutePath).apply()
         val uri = FileProvider.getUriForFile(act, act.packageName + ".albummefiles", f)
+        startWarmup()
         camera.launch(uri)
     }
 
@@ -210,10 +211,12 @@ class AlbummeNative(private val act: ComponentActivity) {
         val album = prefs.getString("album", "") ?: ""
         val names = prefs.getString("names", "[]") ?: "[]"
         prefs.edit().remove("file").apply()
+        stopWarmup()
+        val warm = warmBest
         if (!ok || !f.isFile || f.length() == 0L) { f.delete(); return }
         js("showToast('กำลังหาพิกัด GPS...')")
         io.execute {
-            val loc = currentFix()
+            val loc = currentFix(warm)
             val addr = loc?.let { geocode(it) }
             if (loc != null) writeGps(f, loc)
             exportToPictures(f, names)
@@ -374,24 +377,42 @@ class AlbummeNative(private val act: ComponentActivity) {
 
     private fun js(code: String) = ui.post { web?.evaluateJavascript(code, null) }
 
-    /** Best fix within ~12 s (stops early at <=25 m); falls back to a fix younger than 2 minutes. */
-    private fun currentFix(): Location? {
+    // GPS warm-up: starts when the camera opens, so a fix usually exists by the time the shutter is pressed.
+    @Volatile private var warmBest: Location? = null
+    private val warmListener = LocationListener { l -> val b = warmBest; if (b == null || l.accuracy <= b.accuracy) warmBest = l }
+
+    private fun locationProviders(lm: LocationManager) = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        .filter { try { lm.isProviderEnabled(it) } catch (_: Exception) { false } }
+
+    private fun startWarmup() {
+        warmBest = null
+        if (!hasLocationPermission()) return
+        val lm = act.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        try { locationProviders(lm).forEach { lm.requestLocationUpdates(it, 0L, 0f, warmListener, Looper.getMainLooper()) } } catch (_: SecurityException) {}
+    }
+
+    private fun stopWarmup() {
+        try { (act.getSystemService(Context.LOCATION_SERVICE) as LocationManager).removeUpdates(warmListener) } catch (_: Exception) {}
+    }
+
+    /** Warm-up fix if it is good enough (<=100 m); else waits up to 5 s for <=50 m; falls back to the best seen or a fix younger than 2 minutes. */
+    private fun currentFix(warm: Location?): Location? {
+        if (warm != null && warm.accuracy <= 100f) return warm
         if (!hasLocationPermission()) return null
         val lm = act.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            .filter { try { lm.isProviderEnabled(it) } catch (_: Exception) { false } }
+        val providers = locationProviders(lm)
         if (providers.isEmpty()) return null
-        var best: Location? = null
+        var best: Location? = warm
         val done = CountDownLatch(1)
         val listener = object : LocationListener {
             override fun onLocationChanged(l: Location) {
                 synchronized(this) { if (best == null || l.accuracy < best!!.accuracy) best = l }
-                if (l.hasAccuracy() && l.accuracy <= 25f) done.countDown()
+                if (l.hasAccuracy() && l.accuracy <= 50f) done.countDown()
             }
         }
         try {
             providers.forEach { lm.requestLocationUpdates(it, 0L, 0f, listener, Looper.getMainLooper()) }
-            done.await(12, TimeUnit.SECONDS)
+            done.await(5, TimeUnit.SECONDS)
         } catch (_: SecurityException) {
         } finally {
             try { lm.removeUpdates(listener) } catch (_: Exception) {}
@@ -413,7 +434,7 @@ class AlbummeNative(private val act: ComponentActivity) {
                     override fun onGeocode(addresses: MutableList<Address>) { out = addresses; latch.countDown() }
                     override fun onError(errorMessage: String?) { latch.countDown() }
                 })
-                latch.await(6, TimeUnit.SECONDS)
+                latch.await(3, TimeUnit.SECONDS)
                 out
             } else {
                 @Suppress("DEPRECATION") g.getFromLocation(l.latitude, l.longitude, 1)
