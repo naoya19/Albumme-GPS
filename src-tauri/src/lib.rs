@@ -42,12 +42,21 @@ fn edit<T>(app: &State<App>, f: impl FnOnce(&mut Data) -> Result<T, Error>) -> R
     let mut store = app.store.lock().map_err(|e| e.to_string())?;
     let out = f(&mut store.data).map_err(|e| e.to_string())?;
     store.save().map_err(|e| e.to_string())?;
-    Ok((out, store.data.snapshot()))
+    Ok((out, snap(app, &store.data)))
+}
+
+/// Snapshot plus the albums a lapsed free plan has locked (none with Premium).
+fn snap(app: &App, d: &Data) -> Snapshot {
+    let mut s = d.snapshot();
+    if !is_premium(app) {
+        s.locked = d.locked_albums();
+    }
+    s
 }
 
 #[tauri::command]
 fn load(app: State<App>) -> Result<Snapshot, String> {
-    Ok(app.store.lock().map_err(|e| e.to_string())?.data.snapshot())
+    Ok(snap(&app, &app.store.lock().map_err(|e| e.to_string())?.data))
 }
 
 /// Re-checks the saved license on this device; returns its expiry in ms (0 = none/invalid/expired).
@@ -186,7 +195,12 @@ fn empty_trash(app: State<App>) -> Result<Snapshot, String> {
 
 #[tauri::command]
 fn move_photos(app: State<App>, ids: Vec<String>, target: String) -> Result<Snapshot, String> {
-    edit(&app, |d| d.move_photos(&ids, &target)).map(|(_, s)| s)
+    edit(&app, |d| {
+        if !is_premium(&app) {
+            d.check_free_move(&ids, &target)?;
+        }
+        d.move_photos(&ids, &target)
+    }).map(|(_, s)| s)
 }
 
 /// Opens the database in `dir` and removes photos that sat in the trash too long.
@@ -332,6 +346,18 @@ mod tests {
         assert_eq!(call(&w, "license_status", json!({"device": "DEV1"})).unwrap(), until);
         assert_eq!(call(&w, "license_status", json!({"device": "STOLEN"})).unwrap(), json!(0));
         assert_eq!(call(&w, "create_album", json!({"name": "5th", "parentId": null})).unwrap_err(), json!("LIMIT_ALBUMS"));
+
+        // lapsed plan: the 4th (newest) album is locked, the first three keep working
+        let snap = call(&w, "load", json!({})).unwrap();
+        let locked = snap["locked"].as_array().unwrap();
+        assert_eq!(locked.len(), 1);
+        let locked_id = locked[0].clone();
+        let free_id = snap["albums"].as_array().unwrap().iter().map(|a| a["id"].clone()).find(|id| *id != locked_id).unwrap();
+        assert_eq!(call(&w, "create_album", json!({"name": "sub", "parentId": locked_id})).unwrap_err(), json!("LIMIT_LOCKED"));
+        call(&w, "create_album", json!({"name": "sub", "parentId": free_id})).unwrap();
+        let p = call(&w, "add_photo", json!({"albumId": free_id, "path": "x.jpg", "lat": null, "lng": null})).unwrap();
+        let pid = p["photos"][0]["id"].clone();
+        assert_eq!(call(&w, "move_photos", json!({"ids": [pid], "target": locked_id})).unwrap_err(), json!("LIMIT_LOCKED"));
 
         let qr = call(&w, "payment_qr", json!({"plan": "premium_14d"})).unwrap();
         assert_eq!(qr[1], json!(33));

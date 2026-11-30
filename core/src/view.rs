@@ -31,6 +31,8 @@ pub struct PhotoView {
 pub struct Snapshot {
     pub albums: Vec<AlbumView>,
     pub photos: Vec<PhotoView>,
+    /// Albums outside the free plan's reach; filled in by the app layer, empty with Premium.
+    pub locked: Vec<String>,
 }
 
 impl Data {
@@ -39,6 +41,7 @@ impl Data {
         let mut photos: Vec<&crate::Photo> = self.photos.iter().collect();
         photos.sort_by(|a, b| b.created_at.cmp(&a.created_at)); // RFC 3339 UTC strings sort chronologically
         Snapshot {
+            locked: vec![],
             albums: self.albums.iter().map(|a| AlbumView {
                 id: a.id.clone(),
                 parent_id: a.parent_id.clone(),

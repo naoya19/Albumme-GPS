@@ -170,7 +170,11 @@ fn free_plan_limits() {
     }
     assert!(matches!(d.check_free_album(None), Err(Error::LimitAlbums)));
     let main = d.albums[0].id.clone();
-    d.check_free_album(Some(&main)).unwrap(); // sub-albums are not limited
+    for i in 0..FREE_SUB_ALBUMS {
+        d.check_free_album(Some(&main)).unwrap();
+        d.create_album(&format!("s{i}"), Some(&main), NOW).unwrap();
+    }
+    assert!(matches!(d.check_free_album(Some(&main)), Err(Error::LimitSubalbums)));
     for _ in 0..FREE_PHOTOS_PER_ALBUM {
         d.check_free_photo(&main).unwrap();
         d.add_photo(&main, "x.jpg", None, None, NOW).unwrap();
@@ -180,4 +184,21 @@ fn free_plan_limits() {
     let first = d.photos[0].id.clone();
     d.trash(&[first], NOW);
     d.check_free_photo(&main).unwrap(); // trashed photos free a slot
+}
+
+#[test]
+fn lapsed_plan_locks_albums_beyond_the_first_three() {
+    let mut d = Data::default();
+    let ids: Vec<String> = (0..5).map(|i| d.create_album(&format!("a{i}"), None, NOW).unwrap().id).collect();
+    assert_eq!(d.locked_albums().len(), 2);
+    assert!(d.locked_albums().contains(&ids[3]) && d.locked_albums().contains(&ids[4])); // oldest 3 stay free
+    d.add_photo(&ids[0], "x.jpg", None, None, NOW).unwrap();
+    let p = d.photos[0].id.clone();
+    d.check_free_move(&[p.clone()], &ids[1]).unwrap(); // free -> free
+    assert!(matches!(d.check_free_move(&[p.clone()], &ids[3]), Err(Error::LimitLocked)));
+    assert!(matches!(d.check_free_photo(&ids[4]), Err(Error::LimitLocked)));
+    assert!(matches!(d.check_free_album(Some(&ids[4])), Err(Error::LimitLocked)));
+    d.add_photo(&ids[3], "y.jpg", None, None, NOW).unwrap();
+    let q = d.photos[0].id.clone();
+    assert!(matches!(d.check_free_move(&[q], &ids[0]), Err(Error::LimitLocked))); // out of a locked album
 }

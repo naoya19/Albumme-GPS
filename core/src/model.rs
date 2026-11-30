@@ -12,6 +12,10 @@ pub enum Error {
     LimitAlbums,
     #[error("LIMIT_PHOTOS")]
     LimitPhotos,
+    #[error("LIMIT_SUBALBUMS")]
+    LimitSubalbums,
+    #[error("LIMIT_LOCKED")]
+    LimitLocked,
     #[error("รหัสไม่ถูกต้อง หรือไม่ใช่ของเครื่องนี้")]
     BadLicense,
     #[error("รหัสนี้หมดอายุแล้ว")]

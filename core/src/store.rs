@@ -13,6 +13,7 @@ pub struct Data {
 
 pub const FREE_MAIN_ALBUMS: usize = 3;
 pub const FREE_PHOTOS_PER_ALBUM: usize = 30;
+pub const FREE_SUB_ALBUMS: usize = 3;
 
 fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", uuid::Uuid::new_v4().simple())
@@ -58,17 +59,61 @@ impl Data {
         Ok(album)
     }
 
-    /// Free plan: at most 3 main albums (sub-albums are unlimited). Existing albums are never removed.
+    /// Albums that keep every feature on the free plan: the 3 oldest main albums plus the 3 oldest
+    /// sub-albums inside them. Everything else (only present after a Premium plan lapsed) is locked.
+    pub fn free_albums(&self) -> HashSet<&str> {
+        let mut free: HashSet<&str> =
+            self.albums.iter().rev().filter(|a| a.parent_id.is_none()).take(FREE_MAIN_ALBUMS).map(|a| a.id.as_str()).collect();
+        let subs: Vec<&str> = self.albums.iter().rev()
+            .filter(|a| a.parent_id.as_deref().is_some_and(|p| free.contains(p)))
+            .take(FREE_SUB_ALBUMS).map(|a| a.id.as_str()).collect();
+        free.extend(subs);
+        free
+    }
+
+    pub fn locked_albums(&self) -> Vec<String> {
+        let free = self.free_albums();
+        self.albums.iter().filter(|a| !free.contains(a.id.as_str())).map(|a| a.id.clone()).collect()
+    }
+
+    /// Free plan: 3 main albums and 3 sub-albums in total, and sub-albums only inside a free album.
     pub fn check_free_album(&self, parent_id: Option<&str>) -> Result<(), Error> {
-        if parent_id.is_none() && self.albums.iter().filter(|a| a.parent_id.is_none()).count() >= FREE_MAIN_ALBUMS {
-            return Err(Error::LimitAlbums);
+        match parent_id {
+            None if self.albums.iter().filter(|a| a.parent_id.is_none()).count() >= FREE_MAIN_ALBUMS => Err(Error::LimitAlbums),
+            None => Ok(()),
+            Some(p) if !self.free_albums().contains(p) => Err(Error::LimitLocked),
+            Some(_) if self.albums.iter().filter(|a| a.parent_id.is_some()).count() >= FREE_SUB_ALBUMS => Err(Error::LimitSubalbums),
+            Some(_) => Ok(()),
+        }
+    }
+
+    fn live_count(&self, album_id: &str) -> usize {
+        self.photos.iter().filter(|p| p.deleted_at.is_none() && p.album_id == album_id).count()
+    }
+
+    /// Free plan: only free albums take photos, at most 30 live photos each (trashed ones do not count).
+    pub fn check_free_photo(&self, album_id: &str) -> Result<(), Error> {
+        if !self.free_albums().contains(album_id) {
+            return Err(Error::LimitLocked);
+        }
+        if self.live_count(album_id) >= FREE_PHOTOS_PER_ALBUM {
+            return Err(Error::LimitPhotos);
         }
         Ok(())
     }
 
-    /// Free plan: at most 30 live photos in each album (trashed ones do not count).
-    pub fn check_free_photo(&self, album_id: &str) -> Result<(), Error> {
-        if self.photos.iter().filter(|p| p.deleted_at.is_none() && p.album_id == album_id).count() >= FREE_PHOTOS_PER_ALBUM {
+    /// Free plan: photos move only between free albums, and the target keeps its 30-photo cap.
+    pub fn check_free_move(&self, ids: &[String], target: &str) -> Result<(), Error> {
+        let free = self.free_albums();
+        if !free.contains(target) {
+            return Err(Error::LimitLocked);
+        }
+        let moving: Vec<&Photo> = self.photos.iter().filter(|p| ids.contains(&p.id)).collect();
+        if moving.iter().any(|p| !free.contains(p.album_id.as_str())) {
+            return Err(Error::LimitLocked);
+        }
+        let incoming = moving.iter().filter(|p| p.deleted_at.is_none() && p.album_id != target).count();
+        if self.live_count(target) + incoming > FREE_PHOTOS_PER_ALBUM {
             return Err(Error::LimitPhotos);
         }
         Ok(())

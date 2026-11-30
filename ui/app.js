@@ -226,6 +226,7 @@ const AndroidBridge = {
     if (!window.AndroidNative) return showToast('(เดโม) เปิดเมนูแชร์ของระบบ');
     const photos = photoIds.map(id => state.photos.find(p => p.id === id)).filter(Boolean);
     if (!photos.length) return;
+    if (!isPremium() && photos.some(p => isLocked(p.albumId))) return limitHit('LIMIT_LOCKED');
     const albumName = (state.albums.find(a => a.id === photos[0].albumId) || {}).name || 'photo';
     const message = single
       ? generalShareMessage(photos[0])
@@ -241,6 +242,7 @@ const AndroidBridge = {
     if (!window.AndroidNative) return showToast('(เดโม) เปิดเมนูแชร์ของระบบ');
     const photo = state.photos.find(p => p.id === photoId);
     if (!photo) return;
+    if (!isPremium() && isLocked(photo.albumId)) return limitHit('LIMIT_LOCKED');
     const albumName = (state.albums.find(a => a.id === photo.albumId) || {}).name || 'photo';
     if (mode === 'text') {
       const message = generalShareMessage(photo);
@@ -273,6 +275,7 @@ function rerender() {
 
 function applySnapshot(snap) {
   state.albums = snap.albums;
+  state.locked = new Set(snap.locked || []);
   state.photos = snap.photos.map(p => ({ ...p, src: tauri.core.convertFileSrc(p.path) }));
   rerender();
 }
@@ -292,7 +295,7 @@ async function native(cmd, args = {}) {
 
 // ---- Premium (free plan: 3 main albums, 30 photos per album; Rust enforces it too) ----
 // Sold outside Google Play: pay by PromptPay QR, seller sends a code bound to this device, user pastes it here.
-const FREE_MAIN_ALBUMS = 3, FREE_PHOTOS = 30, FOREVER = 4102444800000;
+const FREE_MAIN_ALBUMS = 3, FREE_PHOTOS = 30, FREE_SUB_ALBUMS = 3, FOREVER = 4102444800000;
 const PLANS = [
   { id: 'premium_14d', name: 'รายสัปดาห์', note: '14 วัน', price: 33 },
   { id: 'premium_30d', name: 'รายเดือน', note: '30 วัน', price: 60 },
@@ -304,6 +307,7 @@ const SLIP_SERVER = 'https://kozmovie.synology.me';
 const premium = { until: 0, plan: 'premium_365d', device: 'DEMO-DEVICE' };
 const isPremium = () => premium.until > Date.now();
 const livePhotos = (albumId) => state.photos.filter(p => !p.inTrash && p.albumId === albumId).length;
+const isLocked = (albumId) => !!state.locked && state.locked.has(albumId);
 const baht = (n) => '฿' + n.toLocaleString('en-US');
 
 function setUntil(until) {
@@ -320,8 +324,10 @@ async function initPremium() {
 
 function limitHit(e) {
   const m = String(e);
-  if (m.includes('LIMIT_ALBUMS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_MAIN_ALBUMS} อัลบั้มหลัก (อัลบั้มย่อยสร้างได้ไม่จำกัด)`);
+  if (m.includes('LIMIT_ALBUMS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_MAIN_ALBUMS} อัลบั้มหลัก`);
   else if (m.includes('LIMIT_PHOTOS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_PHOTOS} รูปต่ออัลบั้ม`);
+  else if (m.includes('LIMIT_SUBALBUMS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_SUB_ALBUMS} อัลบั้มย่อย`);
+  else if (m.includes('LIMIT_LOCKED')) openPaywall('อัลบั้มนี้อยู่นอก 3 อัลบั้มฟรี ต้องใช้ Premium จึงจะใช้ฟังก์ชันนี้ได้');
   else return false;
   return true;
 }
@@ -334,7 +340,7 @@ function openPaywall(reason) {
   openModal(`<div class="modal-handle"></div>
     <h3 class="modal-title">⭐ Albumme GPS Premium</h3>
     ${reason ? `<p class="plan-reason">${reason}</p>` : ''}${status}
-    <ul class="plan-perks"><li>อัลบั้มหลักไม่จำกัด</li><li>รูปในอัลบั้มไม่จำกัด</li></ul>
+    <ul class="plan-perks"><li>อัลบั้มหลักและอัลบั้มย่อยไม่จำกัด</li><li>แชร์ ย้ายรูปข้ามอัลบั้ม และกู้คืนข้อมูลสำรอง</li><li>รูปในอัลบั้มไม่จำกัด</li></ul>
     <div id="plan-list">${PLANS.map(row).join('')}</div>
     <button class="btn btn-primary" id="pay-btn" style="width:100%; margin-top:12px;">จ่ายด้วย QR พร้อมเพย์</button>
     <div id="pay-box"></div>
@@ -391,6 +397,7 @@ async function activateCode() {
   if (!tauri) return showToast('ใช้ได้เฉพาะในแอพบนมือถือ');
   try {
     setUntil(await tauri.core.invoke('activate', { code, device: premium.device }));
+    await native('load');
     closeModal();
     showToast('เปิดใช้งาน Premium แล้ว ขอบคุณครับ');
   } catch (e) { showToast(String(e)); }
@@ -582,6 +589,7 @@ function closePicker() { navigateTo('screen-album'); }
 
 function confirmPicker() {
   if (!picker.selected.length) return;
+  if (!isPremium() && isLocked(picker.albumId)) return limitHit('LIMIT_LOCKED');
   if (!isPremium() && livePhotos(picker.albumId) + picker.selected.length > FREE_PHOTOS) {
     showToast(`เหลือที่ว่างอีก ${Math.max(0, FREE_PHOTOS - livePhotos(picker.albumId))} รูปในแผนฟรี`);
     return limitHit('LIMIT_PHOTOS');
@@ -969,11 +977,13 @@ function shareEntireAlbum() {
 }
 
 function triggerTakePhoto() {
+  if (!isPremium() && isLocked(state.currentAlbumId)) return limitHit('LIMIT_LOCKED');
   if (!isPremium() && livePhotos(state.currentAlbumId) >= FREE_PHOTOS) return limitHit('LIMIT_PHOTOS');
   AndroidBridge.takePhoto(state.currentAlbumId);
 }
 
 function triggerImportGallery() {
+  if (!isPremium() && isLocked(state.currentAlbumId)) return limitHit('LIMIT_LOCKED');
   if (!isPremium() && livePhotos(state.currentAlbumId) >= FREE_PHOTOS) return limitHit('LIMIT_PHOTOS');
   AndroidBridge.pickGallery(state.currentAlbumId);
 }
@@ -1438,6 +1448,7 @@ function startBackupSimulation() {
 }
 
 function startRestoreSimulation() {
+  if (!isPremium()) return openPaywall('การกู้คืนข้อมูลสำรองใช้ได้เฉพาะ Premium');
   if (tauri) return showToast('กู้คืนข้อมูลจะเพิ่มในขั้นถัดไป');
   runProgressTask('กำลังกู้คืนรูปใหม่', 25, 'กู้คืนสำเร็จ: เพิ่มใหม่ 6 รายการ (ข้ามรายการที่มีอยู่แล้ว 19 รายการ)');
 }
@@ -1472,7 +1483,11 @@ function runProgressTask(label, total, doneSummary) {
 // SCREEN H: General Modals (Create, Rename with 3D Fountain Pen, Move, Delete)
 // ==========================================================================
 function openCreateAlbumModal(parentId) {
-  if (!parentId && !isPremium() && state.albums.filter(a => !a.parentId).length >= FREE_MAIN_ALBUMS) return limitHit('LIMIT_ALBUMS');
+  if (!isPremium()) {
+    if (!parentId && state.albums.filter(a => !a.parentId).length >= FREE_MAIN_ALBUMS) return limitHit('LIMIT_ALBUMS');
+    if (parentId && isLocked(parentId)) return limitHit('LIMIT_LOCKED');
+    if (parentId && state.albums.filter(a => a.parentId).length >= FREE_SUB_ALBUMS) return limitHit('LIMIT_SUBALBUMS');
+  }
   const title = parentId ? 'สร้างอัลบั้มย่อยใหม่' : 'สร้างอัลบั้มใหม่';
   openModal(`
     <div class="modal-handle"></div>

@@ -10,7 +10,7 @@ mod view;
 
 pub use backup::{parse_backup, BackupFile, MergeReport};
 pub use model::{Album, Error, Photo};
-pub use store::{Data, Store, FREE_MAIN_ALBUMS, FREE_PHOTOS_PER_ALBUM};
+pub use store::{Data, Store, FREE_MAIN_ALBUMS, FREE_PHOTOS_PER_ALBUM, FREE_SUB_ALBUMS};
 pub use thai::{day_key, format_thai_date, format_thai_time};
 pub use view::{AlbumView, PhotoView, Snapshot};
 pub use pay::{issue, plan, promptpay_payload, public_key, qr_svg, verify, Plan, FOREVER_MS, PLANS};
