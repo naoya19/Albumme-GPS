@@ -61,13 +61,4 @@ if "albummefiles" not in t:
     t = t.replace("</application>", prov + "</application>", 1)
     mf.write_text(t)
 
-# 5. Google Play Billing library
-gradle = root.parents[1] / "build.gradle.kts"
-g = gradle.read_text()
-if "billingclient" not in g:
-    m = re.search(r"dependencies\s*\{", g)
-    if not m:
-        sys.exit("app/build.gradle.kts: no dependencies block")
-    g = g[:m.end()] + '\n    implementation("com.android.billingclient:billing:7.1.1")' + g[m.end():]
-    gradle.write_text(g)
 print("overlay applied for", pkg)

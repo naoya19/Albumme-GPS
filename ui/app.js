@@ -291,26 +291,30 @@ async function native(cmd, args = {}) {
 
 
 // ---- Premium (free plan: 3 main albums, 30 photos per album; Rust enforces it too) ----
+// Sold outside Google Play: pay by PromptPay QR, seller sends a code bound to this device, user pastes it here.
 const FREE_MAIN_ALBUMS = 3, FREE_PHOTOS = 30, FOREVER = 4102444800000;
 const PLANS = [
-  { id: 'premium_14d', name: 'รายสัปดาห์', note: '14 วัน', price: '฿33' },
-  { id: 'premium_30d', name: 'รายเดือน', note: '30 วัน', price: '฿60' },
-  { id: 'premium_365d', name: 'รายปี', note: '365 วัน', price: '฿599' },
-  { id: 'premium_lifetime', name: 'ตลอดชีพ', note: 'จ่ายครั้งเดียว', price: '฿1,365' },
+  { id: 'premium_14d', name: 'รายสัปดาห์', note: '14 วัน', price: 33 },
+  { id: 'premium_30d', name: 'รายเดือน', note: '30 วัน', price: 60 },
+  { id: 'premium_365d', name: 'รายปี', note: '365 วัน', price: 599 },
+  { id: 'premium_lifetime', name: 'ตลอดชีพ', note: 'จ่ายครั้งเดียว', price: 1365 },
 ];
-const premium = { until: 0, prices: {}, plan: 'premium_365d' };
+const premium = { until: 0, plan: 'premium_365d', device: 'DEMO-DEVICE' };
 const isPremium = () => premium.until > Date.now();
 const livePhotos = (albumId) => state.photos.filter(p => !p.inTrash && p.albumId === albumId).length;
+const baht = (n) => '฿' + n.toLocaleString('en-US');
 
-function setEntitlement(until) {
+function setUntil(until) {
   premium.until = Number(until) || 0;
-  if (tauri) tauri.core.invoke('set_premium', { premium: isPremium() }).catch(() => {});
   const b = document.getElementById('premium-btn');
   if (b) b.classList.toggle('on', isPremium());
-  if (isPremium() && document.getElementById('plan-list')) { closeModal(); showToast('Premium เปิดใช้งานแล้ว ขอบคุณครับ'); }
 }
-window.onEntitlement = setEntitlement;
-window.onBillingProducts = (json) => { premium.prices = JSON.parse(json); };
+
+async function initPremium() {
+  const N = window.AndroidNative;
+  if (N && N.deviceId) premium.device = N.deviceId();
+  if (tauri) { try { setUntil(await tauri.core.invoke('license_status', { device: premium.device })); } catch (_) {} }
+}
 
 function limitHit(e) {
   const m = String(e);
@@ -321,9 +325,8 @@ function limitHit(e) {
 }
 
 function openPaywall(reason) {
-  if (window.AndroidNative && window.AndroidNative.billingRefresh) window.AndroidNative.billingRefresh();
   const row = (p) => `<button class="plan-row${p.id === premium.plan ? ' on' : ''}" data-id="${p.id}"><span class="plan-dot"></span>
-    <span class="plan-name">${p.name}<small>${p.note}</small></span><span class="plan-price">${premium.prices[p.id] || p.price}</span></button>`;
+    <span class="plan-name">${p.name}<small>${p.note}</small></span><span class="plan-price">${baht(p.price)}</span></button>`;
   const status = isPremium()
     ? `<p class="plan-status">Premium ใช้งานได้${premium.until >= FOREVER ? 'ตลอดชีพ' : 'ถึง ' + new Date(premium.until).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}</p>` : '';
   openModal(`<div class="modal-handle"></div>
@@ -331,15 +334,45 @@ function openPaywall(reason) {
     ${reason ? `<p class="plan-reason">${reason}</p>` : ''}${status}
     <ul class="plan-perks"><li>อัลบั้มหลักไม่จำกัด</li><li>รูปในอัลบั้มไม่จำกัด</li></ul>
     <div id="plan-list">${PLANS.map(row).join('')}</div>
-    <button class="btn btn-primary" id="buy-btn" style="width:100%; margin-top:12px;">ซื้อ</button>
-    <button class="btn" id="restore-btn" style="width:100%; margin-top:8px;">กู้คืนการซื้อ</button>`);
+    <button class="btn btn-primary" id="pay-btn" style="width:100%; margin-top:12px;">จ่ายด้วย QR พร้อมเพย์</button>
+    <div id="pay-box"></div>
+    <p class="plan-help">ได้รับรหัสแล้ว? ใส่รหัสเพื่อเปิดใช้งาน</p>
+    <textarea id="code-input" rows="2" placeholder="วางรหัสเปิดใช้งานที่นี่" style="width:100%"></textarea>
+    <button class="btn" id="activate-btn" style="width:100%; margin-top:8px;">เปิดใช้งาน</button>`);
   document.querySelectorAll('#plan-list .plan-row').forEach(b => b.onclick = () => {
     premium.plan = b.dataset.id;
     document.querySelectorAll('#plan-list .plan-row').forEach(x => x.classList.toggle('on', x === b));
+    document.getElementById('pay-box').innerHTML = '';
   });
-  const N = window.AndroidNative;
-  document.getElementById('buy-btn').onclick = () => (N && N.buy) ? N.buy(premium.plan) : showToast('ซื้อได้เฉพาะในแอพบนมือถือ');
-  document.getElementById('restore-btn').onclick = () => { if (N && N.billingRefresh) { N.billingRefresh(); showToast('กำลังตรวจสอบการซื้อ...'); } else showToast('ใช้ได้เฉพาะในแอพบนมือถือ'); };
+  document.getElementById('pay-btn').onclick = showPayQr;
+  document.getElementById('activate-btn').onclick = activateCode;
+}
+
+async function showPayQr() {
+  if (!tauri) return showToast('ใช้ได้เฉพาะในแอพบนมือถือ');
+  try {
+    const [svg, amount] = await tauri.core.invoke('payment_qr', { plan: premium.plan });
+    document.getElementById('pay-box').innerHTML = `<div class="pay-qr">${svg}</div>
+      <p class="pay-amount">สแกนจ่าย ${baht(amount)} ด้วยแอพธนาคารใดก็ได้</p>
+      <p class="plan-help">จ่ายแล้วส่งสลิปพร้อม <b>รหัสเครื่อง</b> ให้ผู้ขาย เพื่อรับรหัสเปิดใช้งาน</p>
+      <p class="pay-device" id="pay-device">${premium.device}</p>
+      <button class="btn" id="copy-device" style="width:100%">คัดลอกรหัสเครื่อง</button>`;
+    document.getElementById('copy-device').onclick = async () => {
+      try { await navigator.clipboard.writeText(premium.device); showToast('คัดลอกรหัสเครื่องแล้ว'); }
+      catch (_) { showToast('กดค้างที่รหัสเพื่อคัดลอก'); }
+    };
+  } catch (e) { showToast(String(e)); }
+}
+
+async function activateCode() {
+  const code = document.getElementById('code-input').value;
+  if (!code.trim()) return showToast('กรุณาวางรหัสเปิดใช้งาน');
+  if (!tauri) return showToast('ใช้ได้เฉพาะในแอพบนมือถือ');
+  try {
+    setUntil(await tauri.core.invoke('activate', { code, device: premium.device }));
+    closeModal();
+    showToast('เปิดใช้งาน Premium แล้ว ขอบคุณครับ');
+  } catch (e) { showToast(String(e)); }
 }
 
 // Theme: saved choice wins, otherwise follow the phone's setting
@@ -1598,8 +1631,8 @@ document.addEventListener('DOMContentLoaded', () => {
   initPicker();
   if (window.AndroidNative && window.AndroidNative.appBuild) document.getElementById('app-build').textContent = 'build ' + window.AndroidNative.appBuild();
   hydrateStaticIcons();
-  if (window.AndroidNative && window.AndroidNative.entitlement) setEntitlement(window.AndroidNative.entitlement());
   if (tauri) { state.albums = []; state.photos = []; }
   renderHome();
   native('load').then(() => window.drainNative());
+  initPremium();
 });

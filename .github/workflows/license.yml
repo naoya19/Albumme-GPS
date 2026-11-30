@@ -1,0 +1,26 @@
+# Issue an activation code for a buyer: Actions tab -> "license" -> Run workflow (works from the phone).
+name: license
+on:
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: Plan
+        type: choice
+        options: [premium_14d, premium_30d, premium_365d, premium_lifetime]
+      device:
+        description: Buyer's device code (shown in the app's payment screen)
+        required: true
+jobs:
+  issue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Issue code
+        env:
+          LICENSE_PRIVATE_KEY: ${{ secrets.LICENSE_PRIVATE_KEY }}
+          PLAN: ${{ inputs.plan }}
+          DEVICE: ${{ inputs.device }}
+        run: |
+          [[ "$DEVICE" =~ ^[A-Za-z0-9-]{4,40}$ ]] || { echo "bad device code"; exit 1; }
+          CODE=$(cargo run -q -p albumme-core --example license -- issue "$PLAN" "$DEVICE")
+          { echo "### Activation code ($PLAN, device $DEVICE)"; echo; echo '```'; echo "$CODE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

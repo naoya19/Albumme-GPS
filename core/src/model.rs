@@ -12,6 +12,12 @@ pub enum Error {
     LimitAlbums,
     #[error("LIMIT_PHOTOS")]
     LimitPhotos,
+    #[error("รหัสไม่ถูกต้อง หรือไม่ใช่ของเครื่องนี้")]
+    BadLicense,
+    #[error("รหัสนี้หมดอายุแล้ว")]
+    LicenseExpired,
+    #[error("เบอร์พร้อมเพย์ไม่ถูกต้อง")]
+    BadPhone,
     #[error("ไฟล์สำรองนี้ไม่ใช่รูปแบบที่แอปรู้จัก")]
     BadBackup,
     #[error("io: {0}")]

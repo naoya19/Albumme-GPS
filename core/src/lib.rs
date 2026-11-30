@@ -2,6 +2,8 @@
 //! unit-tested anywhere. The Tauri app and the Android glue sit on top of it.
 mod backup;
 mod model;
+mod pay;
+mod trusted;
 mod store;
 mod thai;
 mod view;
@@ -11,3 +13,6 @@ pub use model::{Album, Error, Photo};
 pub use store::{Data, Store, FREE_MAIN_ALBUMS, FREE_PHOTOS_PER_ALBUM};
 pub use thai::{day_key, format_thai_date, format_thai_time};
 pub use view::{AlbumView, PhotoView, Snapshot};
+pub use pay::{issue, plan, promptpay_payload, public_key, qr_svg, verify, Plan, FOREVER_MS, PLANS};
+pub use pay::{b64, unb64};
+pub use trusted::TRUSTED_KEYS;

@@ -1,16 +1,26 @@
 //! Thin Tauri layer: every command locks the store, applies one change from
 //! `albumme-core`, saves, and returns a fresh snapshot for the UI to render.
-use albumme_core::{Data, Error, Photo, Snapshot, Store};
-use std::{fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Mutex}};
+use albumme_core::{Data, Error, Photo, Snapshot, Store, TRUSTED_KEYS};
+use std::{fs, path::{Path, PathBuf}, sync::{atomic::{AtomicI64, Ordering}, Mutex}};
 use tauri::{Manager, State};
 
 const TRASH_DAYS: i64 = 30;
+const PROMPTPAY: &str = "0990043515";
 
 struct App {
     store: Mutex<Store>,
     dir: PathBuf,
-    /// Set by the UI from the Play Billing result; false = free plan limits apply.
-    premium: AtomicBool,
+    /// Premium expiry in ms (0 = free plan). Only a verified signed license can set it.
+    premium_until: AtomicI64,
+    keys: Vec<[u8; 32]>,
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn is_premium(app: &App) -> bool {
+    app.premium_until.load(Ordering::Relaxed) > now_ms()
 }
 
 fn now() -> String {
@@ -40,16 +50,39 @@ fn load(app: State<App>) -> Result<Snapshot, String> {
     Ok(app.store.lock().map_err(|e| e.to_string())?.data.snapshot())
 }
 
+/// Re-checks the saved license on this device; returns its expiry in ms (0 = none/invalid/expired).
 #[tauri::command]
-fn set_premium(app: State<App>, premium: bool) -> Result<(), String> {
-    app.premium.store(premium, Ordering::Relaxed);
-    Ok(())
+fn license_status(app: State<App>, device: String) -> Result<i64, String> {
+    let until = fs::read_to_string(app.dir.join("license.txt"))
+        .ok()
+        .and_then(|t| albumme_core::verify(&t, &device, now_ms(), &app.keys).ok())
+        .unwrap_or(0);
+    app.premium_until.store(until, Ordering::Relaxed);
+    Ok(until)
+}
+
+/// Unlocks Premium with a code issued for this device after payment.
+#[tauri::command]
+fn activate(app: State<App>, code: String, device: String) -> Result<i64, String> {
+    let until = albumme_core::verify(&code, &device, now_ms(), &app.keys).map_err(|e| e.to_string())?;
+    let clean: String = code.split_whitespace().collect();
+    fs::write(app.dir.join("license.txt"), clean).map_err(|e| e.to_string())?;
+    app.premium_until.store(until, Ordering::Relaxed);
+    Ok(until)
+}
+
+/// PromptPay QR (SVG) for a plan, with the price baked in: returns (svg, baht).
+#[tauri::command]
+fn payment_qr(plan: String) -> Result<(String, u32), String> {
+    let p = albumme_core::plan(&plan).ok_or("ไม่พบแผนนี้")?;
+    let payload = albumme_core::promptpay_payload(PROMPTPAY, p.baht).map_err(|e| e.to_string())?;
+    Ok((albumme_core::qr_svg(&payload).map_err(|e| e.to_string())?, p.baht))
 }
 
 #[tauri::command]
 fn create_album(app: State<App>, name: String, parent_id: Option<String>) -> Result<Snapshot, String> {
     edit(&app, |d| {
-        if !app.premium.load(Ordering::Relaxed) {
+        if !is_premium(&app) {
             d.check_free_album(parent_id.as_deref())?;
         }
         d.create_album(&name, parent_id.as_deref(), &now())
@@ -73,7 +106,7 @@ fn delete_album(app: State<App>, id: String) -> Result<Snapshot, String> {
 #[tauri::command]
 fn add_photo(app: State<App>, album_id: String, path: String, lat: Option<f64>, lng: Option<f64>) -> Result<Snapshot, String> {
     edit(&app, |d| {
-        if !app.premium.load(Ordering::Relaxed) {
+        if !is_premium(&app) {
             d.check_free_photo(&album_id)?;
         }
         d.add_photo(&album_id, &path, lat, lng, &now())
@@ -98,7 +131,7 @@ fn import_photo(app: State<App>, album_id: String, src: String, lat: Option<f64>
     fs::copy(&src, &dest).map_err(|e| e.to_string())?;
     let dest_str = dest.to_string_lossy().to_string();
     let res = edit(&app, |d| {
-        if !app.premium.load(Ordering::Relaxed) {
+        if !is_premium(&app) {
             d.check_free_photo(&album_id)?;
         }
         let p = d.add_photo(&album_id, &dest_str, lat, lng, &now())?;
@@ -158,6 +191,10 @@ fn move_photos(app: State<App>, ids: Vec<String>, target: String) -> Result<Snap
 
 /// Opens the database in `dir` and removes photos that sat in the trash too long.
 fn open_app(dir: PathBuf) -> Result<App, Error> {
+    open_app_with(dir, TRUSTED_KEYS.to_vec())
+}
+
+fn open_app_with(dir: PathBuf, keys: Vec<[u8; 32]>) -> Result<App, Error> {
     fs::create_dir_all(&dir)?;
     let mut store = Store::open(dir.join("data.json"))?;
     let expired = store.data.purge_expired(TRASH_DAYS, chrono::Utc::now());
@@ -165,12 +202,12 @@ fn open_app(dir: PathBuf) -> Result<App, Error> {
         store.save()?;
         remove_files(&expired, &dir);
     }
-    Ok(App { store: Mutex::new(store), dir, premium: AtomicBool::new(false) })
+    Ok(App { store: Mutex::new(store), dir, premium_until: AtomicI64::new(0), keys })
 }
 
 fn with_commands<R: tauri::Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.invoke_handler(tauri::generate_handler![
-        load, set_premium, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
+        load, license_status, activate, payment_qr, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
         trash, restore, delete_forever, empty_trash, move_photos
     ])
 }
@@ -270,19 +307,35 @@ mod tests {
     }
 
     #[test]
-    fn free_limits_apply_until_premium_is_set() {
+    fn free_limits_apply_until_a_signed_license_is_activated() {
+        let seed = [9u8; 32];
         let tmp = tempfile::tempdir().unwrap();
         let app = with_commands(mock_builder())
-            .manage(open_app(tmp.path().join("data")).unwrap())
+            .manage(open_app_with(tmp.path().join("data"), vec![albumme_core::public_key(&seed)]).unwrap())
             .build(mock_context(noop_assets()))
             .unwrap();
         let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
         for i in 0..3 {
             call(&w, "create_album", json!({"name": format!("a{i}"), "parentId": null})).unwrap();
         }
-        let err = call(&w, "create_album", json!({"name": "4th", "parentId": null})).unwrap_err();
-        assert_eq!(err, json!("LIMIT_ALBUMS"));
-        call(&w, "set_premium", json!({"premium": true})).unwrap();
+        assert_eq!(call(&w, "create_album", json!({"name": "4th", "parentId": null})).unwrap_err(), json!("LIMIT_ALBUMS"));
+
+        let code = albumme_core::issue(&seed, "premium_30d", "DEV1", now_ms()).unwrap();
+        assert!(call(&w, "activate", json!({"code": code, "device": "OTHER"})).is_err(), "bound to one device");
+        assert!(call(&w, "activate", json!({"code": "junk", "device": "DEV1"})).is_err());
+        assert_eq!(call(&w, "create_album", json!({"name": "4th", "parentId": null})).unwrap_err(), json!("LIMIT_ALBUMS"));
+        let until = call(&w, "activate", json!({"code": code, "device": "DEV1"})).unwrap();
+        assert!(until.as_i64().unwrap() > now_ms());
         call(&w, "create_album", json!({"name": "4th", "parentId": null})).unwrap();
+
+        // after a restart the saved license is re-checked
+        assert_eq!(call(&w, "license_status", json!({"device": "DEV1"})).unwrap(), until);
+        assert_eq!(call(&w, "license_status", json!({"device": "STOLEN"})).unwrap(), json!(0));
+        assert_eq!(call(&w, "create_album", json!({"name": "5th", "parentId": null})).unwrap_err(), json!("LIMIT_ALBUMS"));
+
+        let qr = call(&w, "payment_qr", json!({"plan": "premium_14d"})).unwrap();
+        assert_eq!(qr[1], json!(33));
+        assert!(qr[0].as_str().unwrap().contains("<svg"));
+        assert!(call(&w, "payment_qr", json!({"plan": "x"})).is_err());
     }
 }
