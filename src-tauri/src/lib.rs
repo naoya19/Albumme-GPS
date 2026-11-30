@@ -1,7 +1,7 @@
 //! Thin Tauri layer: every command locks the store, applies one change from
 //! `albumme-core`, saves, and returns a fresh snapshot for the UI to render.
 use albumme_core::{Data, Error, Photo, Snapshot, Store};
-use std::{fs, path::{Path, PathBuf}, sync::Mutex};
+use std::{fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Mutex}};
 use tauri::{Manager, State};
 
 const TRASH_DAYS: i64 = 30;
@@ -9,6 +9,8 @@ const TRASH_DAYS: i64 = 30;
 struct App {
     store: Mutex<Store>,
     dir: PathBuf,
+    /// Set by the UI from the Play Billing result; false = free plan limits apply.
+    premium: AtomicBool,
 }
 
 fn now() -> String {
@@ -39,8 +41,20 @@ fn load(app: State<App>) -> Result<Snapshot, String> {
 }
 
 #[tauri::command]
+fn set_premium(app: State<App>, premium: bool) -> Result<(), String> {
+    app.premium.store(premium, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
 fn create_album(app: State<App>, name: String, parent_id: Option<String>) -> Result<Snapshot, String> {
-    edit(&app, |d| d.create_album(&name, parent_id.as_deref(), &now())).map(|(_, s)| s)
+    edit(&app, |d| {
+        if !app.premium.load(Ordering::Relaxed) {
+            d.check_free_album(parent_id.as_deref())?;
+        }
+        d.create_album(&name, parent_id.as_deref(), &now())
+    })
+    .map(|(_, s)| s)
 }
 
 #[tauri::command]
@@ -58,7 +72,13 @@ fn delete_album(app: State<App>, id: String) -> Result<Snapshot, String> {
 /// Called by the native layer (camera / gallery) once the image sits in app storage.
 #[tauri::command]
 fn add_photo(app: State<App>, album_id: String, path: String, lat: Option<f64>, lng: Option<f64>) -> Result<Snapshot, String> {
-    edit(&app, |d| d.add_photo(&album_id, &path, lat, lng, &now())).map(|(_, s)| s)
+    edit(&app, |d| {
+        if !app.premium.load(Ordering::Relaxed) {
+            d.check_free_photo(&album_id)?;
+        }
+        d.add_photo(&album_id, &path, lat, lng, &now())
+    })
+    .map(|(_, s)| s)
 }
 
 /// Native camera / gallery hand over a temp file. It is moved into `<app dir>/photos/`
@@ -78,6 +98,9 @@ fn import_photo(app: State<App>, album_id: String, src: String, lat: Option<f64>
     fs::copy(&src, &dest).map_err(|e| e.to_string())?;
     let dest_str = dest.to_string_lossy().to_string();
     let res = edit(&app, |d| {
+        if !app.premium.load(Ordering::Relaxed) {
+            d.check_free_photo(&album_id)?;
+        }
         let p = d.add_photo(&album_id, &dest_str, lat, lng, &now())?;
         if let Some(ph) = d.photos.iter_mut().find(|x| x.id == p.id) {
             ph.address = address.filter(|a| !a.trim().is_empty());
@@ -142,12 +165,12 @@ fn open_app(dir: PathBuf) -> Result<App, Error> {
         store.save()?;
         remove_files(&expired, &dir);
     }
-    Ok(App { store: Mutex::new(store), dir })
+    Ok(App { store: Mutex::new(store), dir, premium: AtomicBool::new(false) })
 }
 
 fn with_commands<R: tauri::Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.invoke_handler(tauri::generate_handler![
-        load, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
+        load, set_premium, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
         trash, restore, delete_forever, empty_trash, move_photos
     ])
 }
@@ -244,5 +267,22 @@ mod tests {
         // survives a restart
         assert!(Store::open(dir.join("data.json")).unwrap().data.albums.len() == 2);
         assert!(call(&w, "rename_album", json!({"id": album, "name": " "})).is_err());
+    }
+
+    #[test]
+    fn free_limits_apply_until_premium_is_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = with_commands(mock_builder())
+            .manage(open_app(tmp.path().join("data")).unwrap())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+        for i in 0..3 {
+            call(&w, "create_album", json!({"name": format!("a{i}"), "parentId": null})).unwrap();
+        }
+        let err = call(&w, "create_album", json!({"name": "4th", "parentId": null})).unwrap_err();
+        assert_eq!(err, json!("LIMIT_ALBUMS"));
+        call(&w, "set_premium", json!({"premium": true})).unwrap();
+        call(&w, "create_album", json!({"name": "4th", "parentId": null})).unwrap();
     }
 }

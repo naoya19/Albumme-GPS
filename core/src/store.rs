@@ -11,6 +11,9 @@ pub struct Data {
     pub photos: Vec<Photo>,
 }
 
+pub const FREE_MAIN_ALBUMS: usize = 3;
+pub const FREE_PHOTOS_PER_ALBUM: usize = 30;
+
 fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", uuid::Uuid::new_v4().simple())
 }
@@ -53,6 +56,22 @@ impl Data {
         };
         self.albums.insert(0, album.clone());
         Ok(album)
+    }
+
+    /// Free plan: at most 3 main albums (sub-albums are unlimited). Existing albums are never removed.
+    pub fn check_free_album(&self, parent_id: Option<&str>) -> Result<(), Error> {
+        if parent_id.is_none() && self.albums.iter().filter(|a| a.parent_id.is_none()).count() >= FREE_MAIN_ALBUMS {
+            return Err(Error::LimitAlbums);
+        }
+        Ok(())
+    }
+
+    /// Free plan: at most 30 live photos in each album (trashed ones do not count).
+    pub fn check_free_photo(&self, album_id: &str) -> Result<(), Error> {
+        if self.photos.iter().filter(|p| p.deleted_at.is_none() && p.album_id == album_id).count() >= FREE_PHOTOS_PER_ALBUM {
+            return Err(Error::LimitPhotos);
+        }
+        Ok(())
     }
 
     pub fn rename_album(&mut self, id: &str, name: &str) -> Result<(), Error> {

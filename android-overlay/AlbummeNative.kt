@@ -1,6 +1,7 @@
 package __PKG__
 
 import android.Manifest
+import com.android.billingclient.api.*
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -75,6 +76,63 @@ class AlbummeNative(private val act: ComponentActivity) {
     private fun launchGallery() = gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     private val locationPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchCamera() }
 
+
+    // ---- Play Billing: time-limited one-time products ("rentals") + lifetime. Entitlement = latest valid purchase, cached for offline. ----
+    private val rentalDays = mapOf("premium_14d" to 14L, "premium_30d" to 30L, "premium_365d" to 365L, "premium_lifetime" to 0L)
+    private val forever = 4102444800000L
+    private val products = HashMap<String, ProductDetails>()
+    private val billing: BillingClient by lazy {
+        BillingClient.newBuilder(act)
+            .setListener { r, _ ->
+                if (r.responseCode == BillingClient.BillingResponseCode.OK) { js("showToast('ซื้อสำเร็จ')"); queryOwned() }
+                else if (r.responseCode != BillingClient.BillingResponseCode.USER_CANCELED) js("showToast('ซื้อไม่สำเร็จ ลองใหม่อีกครั้ง')")
+            }
+            .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+            .build()
+    }
+
+    private fun premiumUntil() = prefs.getLong("premiumUntil", 0L)
+
+    fun refreshBilling() {
+        val go = {
+            val ids = rentalDays.keys.map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.INAPP).build() }
+            billing.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(ids).build()) { r, list ->
+                if (r.responseCode == BillingClient.BillingResponseCode.OK) {
+                    val out = JSONObject()
+                    list.forEach { d -> products[d.productId] = d; d.oneTimePurchaseOfferDetails?.let { out.put(d.productId, it.formattedPrice) } }
+                    js("window.onBillingProducts(" + JSONObject.quote(out.toString()) + ")")
+                }
+            }
+            queryOwned()
+        }
+        if (billing.isReady) go() else billing.startConnection(object : BillingClientStateListener {
+            override fun onBillingSetupFinished(r: BillingResult) { if (r.responseCode == BillingClient.BillingResponseCode.OK) go() }
+            override fun onBillingServiceDisconnected() {}
+        })
+    }
+
+    private fun queryOwned() {
+        billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { r, list ->
+            if (r.responseCode != BillingClient.BillingResponseCode.OK) return@queryPurchasesAsync // offline: keep the cached entitlement
+            var until = 0L
+            val now = System.currentTimeMillis()
+            for (p in list) {
+                if (p.purchaseState != Purchase.PurchaseState.PURCHASED) continue
+                val days = rentalDays[p.products.firstOrNull()] ?: continue
+                val end = if (days == 0L) forever else p.purchaseTime + days * 86_400_000L
+                if (end > now) {
+                    until = maxOf(until, end)
+                    if (!p.isAcknowledged) billing.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.purchaseToken).build()) { }
+                } else {
+                    // expired rental: consume so the same plan can be bought again
+                    billing.consumeAsync(ConsumeParams.newBuilder().setPurchaseToken(p.purchaseToken).build()) { _, _ -> }
+                }
+            }
+            prefs.edit().putLong("premiumUntil", until).apply()
+            js("window.onEntitlement && window.onEntitlement($until)")
+        }
+    }
+
     fun attach(w: WebView) {
         web = w
         // Registered here (after Tauri's own AppPlugin callback, which would call webView.goBack()
@@ -85,6 +143,7 @@ class AlbummeNative(private val act: ComponentActivity) {
             }
         })
         w.addJavascriptInterface(Bridge(), "AndroidNative")
+        refreshBilling()
     }
 
     inner class Bridge {
@@ -167,6 +226,18 @@ class AlbummeNative(private val act: ComponentActivity) {
         @JavascriptInterface fun appBuild(): String = try {
             androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(act.packageManager.getPackageInfo(act.packageName, 0)).toString()
         } catch (_: Exception) { "?" }
+
+        @JavascriptInterface fun entitlement(): String = premiumUntil().toString()
+        @JavascriptInterface fun billingRefresh() = act.runOnUiThread { refreshBilling() }
+        @JavascriptInterface fun buy(id: String) = act.runOnUiThread {
+            val d = products[id]
+            if (!billing.isReady || d == null) {
+                js("showToast('เชื่อมต่อ Google Play ไม่ได้ (ซื้อได้เฉพาะแอพที่ติดตั้งจาก Google Play)')")
+            } else {
+                billing.launchBillingFlow(act, BillingFlowParams.newBuilder()
+                    .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).build())).build())
+            }
+        }
 
         @JavascriptInterface fun exitApp() = act.runOnUiThread { act.finish() }
 

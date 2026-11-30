@@ -96,6 +96,21 @@ with sync_playwright() as p:
     ok("confirm sends chosen ids + album to Kotlin", pg.evaluate("window.__imp") == ["A1", [2]] and scr() == "screen-album")
     pg.evaluate("navigateTo('screen-home')")
 
+    # free plan limits + paywall
+    pg.evaluate("window.__buy = null; window.AndroidNative.buy = (id) => { window.__buy = id }")
+    pg.evaluate("while (state.albums.filter(a=>!a.parentId).length < 3) state.albums.push({id:'x'+state.albums.length, parentId:null, name:'x'})")
+    modal = lambda: pg.evaluate("document.getElementById('modal-content').innerHTML")
+    pg.evaluate("openCreateAlbumModal(null)"); ok("4th main album -> paywall", 'id="plan-list"' in modal() and "3 อัลบั้ม" in modal())
+    pg.locator(".plan-row", has_text="14 วัน").click(); pg.click("#buy-btn")
+    ok("buy sends the chosen plan id to Kotlin", pg.evaluate("window.__buy") == "premium_14d")
+    back(); ok("back closes paywall", not pg.evaluate("document.getElementById('modal-backdrop').classList.contains('open')"))
+    pg.evaluate("openCreateAlbumModal('%s')" % top); ok("sub-albums are not limited", "new-album-name-input" in modal()); back()
+    pg.evaluate("state.currentAlbumId = '%s'; for (let i = 0; i < 30; i++) state.photos.push({id:'f'+i, albumId:state.currentAlbumId, inTrash:false})" % top)
+    pg.evaluate("triggerTakePhoto()"); ok("31st photo -> paywall", "30 รูป" in modal()); back()
+    pg.evaluate("onEntitlement(Date.now() + 1e7)"); pg.evaluate("openCreateAlbumModal(null)")
+    ok("premium lifts the album limit", "new-album-name-input" in modal()); back()
+    pg.evaluate("onEntitlement(0)")
+
     back(); ok("home: first back asks to confirm, app stays", "กดย้อนกลับอีกครั้ง" in toast() and pg.evaluate("window.__exit") == 0)
     back(); ok("home: second back closes app", pg.evaluate("window.__exit") == 1)
     pg.wait_for_timeout(2700); back(); ok("confirmation expires after 2.5 s", pg.evaluate("window.__exit") == 1)

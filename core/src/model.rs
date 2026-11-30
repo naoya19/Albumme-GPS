@@ -8,6 +8,10 @@ pub enum Error {
     EmptyName,
     #[error("รองรับอัลบั้มซ้อนได้แค่ 1 ชั้นเท่านั้น")]
     TooDeep,
+    #[error("LIMIT_ALBUMS")]
+    LimitAlbums,
+    #[error("LIMIT_PHOTOS")]
+    LimitPhotos,
     #[error("ไฟล์สำรองนี้ไม่ใช่รูปแบบที่แอปรู้จัก")]
     BadBackup,
     #[error("io: {0}")]

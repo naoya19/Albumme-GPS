@@ -160,3 +160,24 @@ fn snapshot_is_ui_shaped_newest_first() {
     assert_eq!(top["parentId"], serde_json::Value::Null);
     assert!(albums.iter().any(|x| x["parentId"] == a));
 }
+
+#[test]
+fn free_plan_limits() {
+    let mut d = Data::default();
+    for i in 0..FREE_MAIN_ALBUMS {
+        d.check_free_album(None).unwrap();
+        d.create_album(&format!("a{i}"), None, NOW).unwrap();
+    }
+    assert!(matches!(d.check_free_album(None), Err(Error::LimitAlbums)));
+    let main = d.albums[0].id.clone();
+    d.check_free_album(Some(&main)).unwrap(); // sub-albums are not limited
+    for _ in 0..FREE_PHOTOS_PER_ALBUM {
+        d.check_free_photo(&main).unwrap();
+        d.add_photo(&main, "x.jpg", None, None, NOW).unwrap();
+    }
+    assert!(matches!(d.check_free_photo(&main), Err(Error::LimitPhotos)));
+    d.check_free_photo(&d.albums[1].id.clone()).unwrap(); // the limit is per album
+    let first = d.photos[0].id.clone();
+    d.trash(&[first], NOW);
+    d.check_free_photo(&main).unwrap(); // trashed photos free a slot
+}

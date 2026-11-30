@@ -284,9 +284,62 @@ async function native(cmd, args = {}) {
   try {
     applySnapshot(await tauri.core.invoke(cmd, args));
   } catch (e) {
-    showToast(String(e));
+    if (!limitHit(e)) showToast(String(e));
     try { applySnapshot(await tauri.core.invoke('load')); } catch (_) { /* keep what is on screen */ }
   }
+}
+
+
+// ---- Premium (free plan: 3 main albums, 30 photos per album; Rust enforces it too) ----
+const FREE_MAIN_ALBUMS = 3, FREE_PHOTOS = 30, FOREVER = 4102444800000;
+const PLANS = [
+  { id: 'premium_14d', name: 'รายสัปดาห์', note: '14 วัน', price: '฿33' },
+  { id: 'premium_30d', name: 'รายเดือน', note: '30 วัน', price: '฿60' },
+  { id: 'premium_365d', name: 'รายปี', note: '365 วัน', price: '฿599' },
+  { id: 'premium_lifetime', name: 'ตลอดชีพ', note: 'จ่ายครั้งเดียว', price: '฿1,365' },
+];
+const premium = { until: 0, prices: {}, plan: 'premium_365d' };
+const isPremium = () => premium.until > Date.now();
+const livePhotos = (albumId) => state.photos.filter(p => !p.inTrash && p.albumId === albumId).length;
+
+function setEntitlement(until) {
+  premium.until = Number(until) || 0;
+  if (tauri) tauri.core.invoke('set_premium', { premium: isPremium() }).catch(() => {});
+  const b = document.getElementById('premium-btn');
+  if (b) b.classList.toggle('on', isPremium());
+  if (isPremium() && document.getElementById('plan-list')) { closeModal(); showToast('Premium เปิดใช้งานแล้ว ขอบคุณครับ'); }
+}
+window.onEntitlement = setEntitlement;
+window.onBillingProducts = (json) => { premium.prices = JSON.parse(json); };
+
+function limitHit(e) {
+  const m = String(e);
+  if (m.includes('LIMIT_ALBUMS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_MAIN_ALBUMS} อัลบั้มหลัก (อัลบั้มย่อยสร้างได้ไม่จำกัด)`);
+  else if (m.includes('LIMIT_PHOTOS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_PHOTOS} รูปต่ออัลบั้ม`);
+  else return false;
+  return true;
+}
+
+function openPaywall(reason) {
+  if (window.AndroidNative && window.AndroidNative.billingRefresh) window.AndroidNative.billingRefresh();
+  const row = (p) => `<button class="plan-row${p.id === premium.plan ? ' on' : ''}" data-id="${p.id}"><span class="plan-dot"></span>
+    <span class="plan-name">${p.name}<small>${p.note}</small></span><span class="plan-price">${premium.prices[p.id] || p.price}</span></button>`;
+  const status = isPremium()
+    ? `<p class="plan-status">Premium ใช้งานได้${premium.until >= FOREVER ? 'ตลอดชีพ' : 'ถึง ' + new Date(premium.until).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}</p>` : '';
+  openModal(`<div class="modal-handle"></div>
+    <h3 class="modal-title">⭐ Albumme GPS Premium</h3>
+    ${reason ? `<p class="plan-reason">${reason}</p>` : ''}${status}
+    <ul class="plan-perks"><li>อัลบั้มหลักไม่จำกัด</li><li>รูปในอัลบั้มไม่จำกัด</li></ul>
+    <div id="plan-list">${PLANS.map(row).join('')}</div>
+    <button class="btn btn-primary" id="buy-btn" style="width:100%; margin-top:12px;">ซื้อ</button>
+    <button class="btn" id="restore-btn" style="width:100%; margin-top:8px;">กู้คืนการซื้อ</button>`);
+  document.querySelectorAll('#plan-list .plan-row').forEach(b => b.onclick = () => {
+    premium.plan = b.dataset.id;
+    document.querySelectorAll('#plan-list .plan-row').forEach(x => x.classList.toggle('on', x === b));
+  });
+  const N = window.AndroidNative;
+  document.getElementById('buy-btn').onclick = () => (N && N.buy) ? N.buy(premium.plan) : showToast('ซื้อได้เฉพาะในแอพบนมือถือ');
+  document.getElementById('restore-btn').onclick = () => { if (N && N.billingRefresh) { N.billingRefresh(); showToast('กำลังตรวจสอบการซื้อ...'); } else showToast('ใช้ได้เฉพาะในแอพบนมือถือ'); };
 }
 
 // Theme: saved choice wins, otherwise follow the phone's setting
@@ -318,7 +371,7 @@ async function handleNativePhotos(r) {
       }));
       added++;
       if (it.lat != null) gps++;
-    } catch (e) { showToast(String(e)); }
+    } catch (e) { if (!limitHit(e)) showToast(String(e)); if (limitHit(e)) break; }
   }
   if (!added) return;
   if (r.kind === 'camera') showToast(gps ? 'บันทึกภาพพร้อมพิกัด GPS แล้ว' : 'บันทึกภาพแล้ว แต่ยังไม่ได้พิกัด GPS (เปิด GPS/อนุญาตตำแหน่งแล้วลองใหม่)');
@@ -475,6 +528,10 @@ function closePicker() { navigateTo('screen-album'); }
 
 function confirmPicker() {
   if (!picker.selected.length) return;
+  if (!isPremium() && livePhotos(picker.albumId) + picker.selected.length > FREE_PHOTOS) {
+    showToast(`เหลือที่ว่างอีก ${Math.max(0, FREE_PHOTOS - livePhotos(picker.albumId))} รูปในแผนฟรี`);
+    return limitHit('LIMIT_PHOTOS');
+  }
   window.AndroidNative.importImages(picker.albumId, JSON.stringify(picker.selected));
   showToast(`กำลังนำเข้า ${picker.selected.length} รูป...`);
   closePicker();
@@ -858,10 +915,12 @@ function shareEntireAlbum() {
 }
 
 function triggerTakePhoto() {
+  if (!isPremium() && livePhotos(state.currentAlbumId) >= FREE_PHOTOS) return limitHit('LIMIT_PHOTOS');
   AndroidBridge.takePhoto(state.currentAlbumId);
 }
 
 function triggerImportGallery() {
+  if (!isPremium() && livePhotos(state.currentAlbumId) >= FREE_PHOTOS) return limitHit('LIMIT_PHOTOS');
   AndroidBridge.pickGallery(state.currentAlbumId);
 }
 
@@ -1359,6 +1418,7 @@ function runProgressTask(label, total, doneSummary) {
 // SCREEN H: General Modals (Create, Rename with 3D Fountain Pen, Move, Delete)
 // ==========================================================================
 function openCreateAlbumModal(parentId) {
+  if (!parentId && !isPremium() && state.albums.filter(a => !a.parentId).length >= FREE_MAIN_ALBUMS) return limitHit('LIMIT_ALBUMS');
   const title = parentId ? 'สร้างอัลบั้มย่อยใหม่' : 'สร้างอัลบั้มใหม่';
   openModal(`
     <div class="modal-handle"></div>
@@ -1538,6 +1598,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initPicker();
   if (window.AndroidNative && window.AndroidNative.appBuild) document.getElementById('app-build').textContent = 'build ' + window.AndroidNative.appBuild();
   hydrateStaticIcons();
+  if (window.AndroidNative && window.AndroidNative.entitlement) setEntitlement(window.AndroidNative.entitlement());
   if (tauri) { state.albums = []; state.photos = []; }
   renderHome();
   native('load').then(() => window.drainNative());
