@@ -300,7 +300,7 @@ const PLANS = [
   { id: 'premium_lifetime', name: 'ตลอดชีพ', note: 'จ่ายครั้งเดียว', price: 1365 },
 ];
 // Address of the NAS slip server (see server/README.md); empty = manual codes only.
-const SLIP_SERVER = '';
+const SLIP_SERVER = 'https://kozmovie.synology.me';
 const premium = { until: 0, plan: 'premium_365d', device: 'DEMO-DEVICE' };
 const isPremium = () => premium.until > Date.now();
 const livePhotos = (albumId) => state.photos.filter(p => !p.inTrash && p.albumId === albumId).length;
