@@ -299,6 +299,8 @@ const PLANS = [
   { id: 'premium_365d', name: 'รายปี', note: '365 วัน', price: 599 },
   { id: 'premium_lifetime', name: 'ตลอดชีพ', note: 'จ่ายครั้งเดียว', price: 1365 },
 ];
+// Address of the NAS slip server (see server/README.md); empty = manual codes only.
+const SLIP_SERVER = '';
 const premium = { until: 0, plan: 'premium_365d', device: 'DEMO-DEVICE' };
 const isPremium = () => premium.until > Date.now();
 const livePhotos = (albumId) => state.photos.filter(p => !p.inTrash && p.albumId === albumId).length;
@@ -354,14 +356,33 @@ async function showPayQr() {
     const [svg, amount] = await tauri.core.invoke('payment_qr', { plan: premium.plan });
     document.getElementById('pay-box').innerHTML = `<div class="pay-qr">${svg}</div>
       <p class="pay-amount">สแกนจ่าย ${baht(amount)} ด้วยแอพธนาคารใดก็ได้</p>
-      <p class="plan-help">จ่ายแล้วส่งสลิปพร้อม <b>รหัสเครื่อง</b> ให้ผู้ขาย เพื่อรับรหัสเปิดใช้งาน</p>
+      ${SLIP_SERVER ? `<label class="btn btn-primary" style="display:block; text-align:center; margin-top:8px;">จ่ายแล้ว แนบสลิปเพื่อเปิดใช้งานอัตโนมัติ
+        <input type="file" accept="image/*" id="slip-input" hidden></label>` : ''}
+      <p class="plan-help">หรือส่งสลิปพร้อม <b>รหัสเครื่อง</b> ให้ผู้ขาย เพื่อรับรหัสเปิดใช้งาน</p>
       <p class="pay-device" id="pay-device">${premium.device}</p>
       <button class="btn" id="copy-device" style="width:100%">คัดลอกรหัสเครื่อง</button>`;
+    const slip = document.getElementById('slip-input');
+    if (slip) slip.onchange = () => sendSlip(slip.files[0]);
     document.getElementById('copy-device').onclick = async () => {
       try { await navigator.clipboard.writeText(premium.device); showToast('คัดลอกรหัสเครื่องแล้ว'); }
       catch (_) { showToast('กดค้างที่รหัสเพื่อคัดลอก'); }
     };
   } catch (e) { showToast(String(e)); }
+}
+
+// Upload the slip to the NAS; it checks it with the bank and answers with a code for this device.
+async function sendSlip(file) {
+  if (!file) return;
+  showToast('กำลังตรวจสลิป...');
+  const fd = new FormData();
+  fd.append('plan', premium.plan); fd.append('device', premium.device); fd.append('image', file);
+  try {
+    const r = await fetch(SLIP_SERVER + '/redeem', { method: 'POST', body: fd, signal: AbortSignal.timeout(45000) });
+    const j = await r.json();
+    if (!j.code) return showToast(j.error || 'ตรวจสลิปไม่สำเร็จ');
+    document.getElementById('code-input').value = j.code;
+    activateCode();
+  } catch (_) { showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่ หรือส่งสลิปให้ผู้ขายโดยตรง'); }
 }
 
 async function activateCode() {

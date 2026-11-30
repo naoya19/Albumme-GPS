@@ -1,0 +1,13 @@
+# Synology Container Manager -> Project -> Create -> paste this file.
+services:
+  albumme-server:
+    image: ghcr.io/naoya19/albumme-server:latest
+    restart: always
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      THUNDER_API_KEY: "ใส่ API key ของ Thunder"
+      LICENSE_PRIVATE_KEY: "ใส่กุญแจเดียวกับที่ตั้งใน GitHub secret"
+      RECEIVER_NAME: "ปฏิภาณ"   # ส่วนหนึ่งของชื่อผู้รับบนสลิป

@@ -1,0 +1,13 @@
+[package]
+name = "albumme-server"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+albumme-core = { path = "../core" }
+axum = { version = "0.7", features = ["multipart"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "multipart", "json"] }
+tower-http = { version = "0.6", features = ["cors"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }

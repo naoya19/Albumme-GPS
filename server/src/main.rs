@@ -1,0 +1,177 @@
+//! Slip-redeem server for the NAS. The app uploads a PromptPay slip; Thunder's API confirms it
+//! with the bank; if amount, receiver, age and uniqueness check out, we sign a license for that device.
+use albumme_core::{issue, plan, unb64};
+use axum::{extract::{DefaultBodyLimit, Multipart, State}, http::StatusCode, routing::{get, post}, Json, Router};
+use serde_json::{json, Value};
+use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
+use tower_http::cors::CorsLayer;
+
+const THUNDER: &str = "https://api.thunder.in.th/v2/verify/bank"; // override with THUNDER_URL (tests)
+const MAX_SLIP_AGE_HOURS: i64 = 24;
+const PER_DEVICE_PER_HOUR: usize = 5;
+const ALL_PER_HOUR: usize = 40;
+
+struct Cfg {
+    thunder_key: String,
+    thunder_url: String,
+    seed: [u8; 32],
+    receiver_name: String, // substring of the receiver's Thai/English name on the slip
+    dir: PathBuf,
+}
+
+#[derive(Default)]
+struct Mem {
+    attempts: HashMap<String, Vec<Instant>>,
+    redeemed: HashMap<String, Value>, // transRef -> {device, plan, code}
+}
+
+type Shared = Arc<(Cfg, Mutex<Mem>)>;
+
+/// Why a slip is accepted or not. `now_ms` and the plan price are inputs so this is testable offline.
+fn check_slip(resp: &Value, price: u32, receiver_name: &str, now_ms: i64) -> Result<(String, f64), String> {
+    let d = resp.get("data").ok_or("ตรวจสลิปไม่ได้")?;
+    let slip = d.get("rawSlip").ok_or("ตรวจสลิปไม่ได้")?;
+    let trans = slip["transRef"].as_str().ok_or("อ่านเลขอ้างอิงสลิปไม่ได้")?.to_string();
+    let amount = d["amountInSlip"].as_f64().or_else(|| slip["amount"]["amount"].as_f64()).ok_or("อ่านยอดเงินไม่ได้")?;
+    if amount + 0.001 < price as f64 {
+        return Err(format!("ยอดในสลิป {amount:.2} บาท น้อยกว่าราคาแผน {price} บาท"));
+    }
+    let acc = &slip["receiver"]["account"]["name"];
+    let name = format!("{} {}", acc["th"].as_str().unwrap_or(""), acc["en"].as_str().unwrap_or(""));
+    if !name.contains(receiver_name) {
+        return Err("สลิปนี้ไม่ได้โอนเข้าบัญชีผู้ขาย".into());
+    }
+    let when = chrono::DateTime::parse_from_rfc3339(slip["date"].as_str().unwrap_or("")).map_err(|_| "อ่านวันที่สลิปไม่ได้")?;
+    let age_ms = now_ms - when.timestamp_millis();
+    if age_ms > MAX_SLIP_AGE_HOURS * 3_600_000 || age_ms < -300_000 {
+        return Err("สลิปเก่าเกินไป (ต้องโอนภายใน 24 ชั่วโมง)".into());
+    }
+    Ok((trans, amount))
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn err(status: u16, msg: &str) -> (StatusCode, Json<Value>) {
+    (StatusCode::from_u16(status).unwrap(), Json(json!({ "error": msg })))
+}
+
+fn rate_ok(mem: &mut Mem, device: &str) -> bool {
+    let cut = Instant::now() - Duration::from_secs(3600);
+    let all: usize = mem.attempts.values().map(|v| v.iter().filter(|t| **t > cut).count()).sum();
+    let mine = mem.attempts.entry(device.to_string()).or_default();
+    mine.retain(|t| *t > cut);
+    if mine.len() >= PER_DEVICE_PER_HOUR || all >= ALL_PER_HOUR {
+        return false;
+    }
+    mine.push(Instant::now());
+    true
+}
+
+async fn redeem(State(st): State<Shared>, mut mp: Multipart) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let (mut plan_id, mut device, mut image) = (String::new(), String::new(), Vec::new());
+    while let Some(f) = mp.next_field().await.map_err(|_| err(400, "ข้อมูลไม่ถูกต้อง"))? {
+        let name = f.name().unwrap_or("").to_string();
+        let bytes = f.bytes().await.map_err(|_| err(400, "อ่านไฟล์ไม่ได้ (ใหญ่เกินไป?)"))?;
+        match name.as_str() {
+            "plan" => plan_id = String::from_utf8_lossy(&bytes).trim().to_string(),
+            "device" => device = String::from_utf8_lossy(&bytes).trim().to_uppercase(),
+            "image" => image = bytes.to_vec(),
+            _ => {}
+        }
+    }
+    let p = plan(&plan_id).ok_or_else(|| err(400, "ไม่พบแผนนี้"))?;
+    if device.len() < 4 || device.len() > 40 || !device.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || image.is_empty() {
+        return Err(err(400, "ข้อมูลไม่ครบ"));
+    }
+    let (cfg, mem) = (&st.0, &st.1);
+    if !rate_ok(&mut mem.lock().unwrap(), &device) {
+        return Err(err(429, "ลองบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่"));
+    }
+
+    let form = reqwest::multipart::Form::new()
+        .part("image", reqwest::multipart::Part::bytes(image).file_name("slip.jpg"))
+        .text("checkDuplicate", "false"); // duplicates are handled here, so a retry after a dropped connection still works
+    let resp = reqwest::Client::new().post(&cfg.thunder_url).bearer_auth(&cfg.thunder_key).multipart(form).send().await
+        .map_err(|_| err(502, "เชื่อมต่อบริการตรวจสลิปไม่ได้ ลองใหม่อีกครั้ง"))?;
+    let status = resp.status();
+    let body: Value = resp.json().await.map_err(|_| err(502, "บริการตรวจสลิปตอบกลับผิดปกติ"))?;
+    if !status.is_success() {
+        eprintln!("thunder {status}: {body}");
+        return Err(match body["error"]["code"].as_str() {
+            Some("SLIP_NOT_FOUND") => err(422, "ตรวจไม่พบสลิปนี้ ใช้รูปสลิปที่ชัดเจนและเห็น QR ครบ"),
+            Some("QUOTA_EXCEEDED") => err(503, "ระบบตรวจสลิปเต็มชั่วคราว กรุณาติดต่อผู้ขาย"),
+            _ => err(502, "ตรวจสลิปไม่สำเร็จ"),
+        });
+    }
+    eprintln!("slip ok for {device}: {}", body["data"]["rawSlip"]["receiver"]["account"]["name"]);
+    let (trans, amount) = check_slip(&body, p.baht, &cfg.receiver_name, now_ms()).map_err(|m| { eprintln!("rejected: {m}"); err(422, &m) })?;
+
+    let (code, saved) = {
+        let mut m = mem.lock().unwrap();
+        if let Some(prev) = m.redeemed.get(&trans) {
+            // same slip, same device and plan: hand the same code back (retry); anything else is reuse
+            return if prev["device"] == device && prev["plan"] == p.id {
+                Ok(Json(json!({ "code": prev["code"] })))
+            } else {
+                Err(err(409, "สลิปนี้ถูกใช้ไปแล้ว"))
+            };
+        }
+        let code = issue(&cfg.seed, p.id, &device, now_ms()).map_err(|_| err(500, "ออกรหัสไม่สำเร็จ"))?;
+        m.redeemed.insert(trans.clone(), json!({ "device": device, "plan": p.id, "code": code, "amount": amount, "at": now_ms() }));
+        (code, serde_json::to_string_pretty(&m.redeemed).unwrap_or_default())
+    };
+    let _ = tokio::fs::write(cfg.dir.join("redeemed.json"), saved).await; // survives restarts, so slips stay single-use
+    Ok(Json(json!({ "code": code })))
+}
+
+#[tokio::main]
+async fn main() {
+    let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("missing env {k}"));
+    let seed: [u8; 32] = unb64(&env("LICENSE_PRIVATE_KEY")).and_then(|v| v.try_into().ok()).expect("LICENSE_PRIVATE_KEY must be base64url of 32 bytes");
+    let dir = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".into()));
+    let redeemed = std::fs::read_to_string(dir.join("redeemed.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let cfg = Cfg { thunder_key: env("THUNDER_API_KEY"), thunder_url: std::env::var("THUNDER_URL").unwrap_or_else(|_| THUNDER.into()), seed, receiver_name: env("RECEIVER_NAME"), dir };
+    let st: Shared = Arc::new((cfg, Mutex::new(Mem { redeemed, ..Default::default() })));
+    let app = Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .route("/redeem", post(redeem))
+        .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
+        .layer(CorsLayer::permissive())
+        .with_state(st);
+    let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
+    let l = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.unwrap();
+    eprintln!("albumme-server on :{port}");
+    axum::serve(l, app).await.unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const NOW: i64 = 1_800_000_000_000;
+
+    fn slip(amount: f64, name: &str, date_ms: i64) -> Value {
+        let date = chrono::DateTime::from_timestamp_millis(date_ms).unwrap().to_rfc3339();
+        json!({"success": true, "data": {"amountInSlip": amount, "rawSlip": {"transRef": "REF1", "date": date,
+            "receiver": {"account": {"name": {"th": name}}}}}})
+    }
+
+    #[test]
+    fn accepts_a_good_slip_and_rejects_bad_ones() {
+        assert_eq!(check_slip(&slip(33.0, "นาย ปฏิภาณ ค", NOW - 60_000), 33, "ปฏิภาณ", NOW).unwrap().0, "REF1");
+        assert!(check_slip(&slip(1365.0, "นาย ปฏิภาณ ค", NOW), 33, "ปฏิภาณ", NOW).is_ok(), "paying more is fine");
+        assert!(check_slip(&slip(30.0, "นาย ปฏิภาณ ค", NOW), 33, "ปฏิภาณ", NOW).unwrap_err().contains("น้อยกว่า"));
+        assert!(check_slip(&slip(33.0, "นาย สมชาย ใจดี", NOW), 33, "ปฏิภาณ", NOW).unwrap_err().contains("บัญชีผู้ขาย"));
+        assert!(check_slip(&slip(33.0, "นาย ปฏิภาณ ค", NOW - 25 * 3_600_000), 33, "ปฏิภาณ", NOW).unwrap_err().contains("เก่า"));
+        assert!(check_slip(&json!({"data": {}}), 33, "x", NOW).is_err());
+    }
+
+    #[test]
+    fn rate_limit_per_device() {
+        let mut m = Mem::default();
+        for _ in 0..PER_DEVICE_PER_HOUR { assert!(rate_ok(&mut m, "AAAA")); }
+        assert!(!rate_ok(&mut m, "AAAA"));
+        assert!(rate_ok(&mut m, "BBBB"));
+    }
+}
