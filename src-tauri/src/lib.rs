@@ -86,6 +86,14 @@ fn license_status(app: State<App>, device: String) -> Result<i64, String> {
     Ok(until)
 }
 
+/// Raises the saved "latest time seen" to the server's clock, so a phone clock set back is caught.
+#[tauri::command]
+fn sync_clock(app: State<App>, server_ms: i64) -> Result<(), String> {
+    app.clock_mark.fetch_max(server_ms, Ordering::Relaxed);
+    trusted_now(&app);
+    Ok(())
+}
+
 /// The saved activation code, so the customer can keep a copy (empty if none).
 #[tauri::command]
 fn saved_license(app: State<App>) -> Result<String, String> {
@@ -245,7 +253,7 @@ fn open_app_with(dir: PathBuf, keys: Vec<[u8; 32]>) -> Result<App, Error> {
 
 fn with_commands<R: tauri::Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.invoke_handler(tauri::generate_handler![
-        load, license_status, saved_license, activate, payment_qr, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
+        load, license_status, saved_license, sync_clock, activate, payment_qr, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
         trash, restore, delete_forever, empty_trash, move_photos
     ])
 }
@@ -385,8 +393,7 @@ mod tests {
         assert_eq!(call(&w, "move_photos", json!({"ids": [pid], "target": locked_id})).unwrap_err(), json!("LIMIT_LOCKED"));
 
         // a saved time in the future (clock set back afterwards) must not let a lapsed license live again
-        let app_state = w.state::<App>();
-        app_state.clock_mark.store(until.as_i64().unwrap() + 1000, Ordering::Relaxed);
+        call(&w, "sync_clock", json!({"serverMs": until.as_i64().unwrap() + 1000})).unwrap();
         assert_eq!(call(&w, "license_status", json!({"device": "DEV1"})).unwrap(), json!(0));
 
         let qr = call(&w, "payment_qr", json!({"plan": "premium_14d"})).unwrap();

@@ -1,6 +1,6 @@
 //! Slip-redeem server for the NAS. The app uploads a PromptPay slip; Thunder's API confirms it
 //! with the bank; if amount, receiver, age and uniqueness check out, we sign a license for that device.
-use albumme_core::{issue, plan, unb64};
+use albumme_core::{issue, plan, public_key, unb64, verify};
 use axum::{extract::{DefaultBodyLimit, Multipart, State}, http::StatusCode, routing::{get, post}, Json, Router};
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
@@ -126,6 +126,38 @@ async fn redeem(State(st): State<Shared>, mut mp: Multipart) -> Result<Json<Valu
     Ok(Json(json!({ "code": code })))
 }
 
+/// Longest-lasting still-valid code this server ever issued for `device` (None if there is none).
+fn best_code(redeemed: &HashMap<String, Value>, device: &str, now_ms: i64, keys: &[[u8; 32]]) -> Option<String> {
+    redeemed.values()
+        .filter(|r| r["device"] == device)
+        .filter_map(|r| r["code"].as_str())
+        .filter_map(|c| verify(c, device, now_ms, keys).ok().map(|until| (until, c)))
+        .max_by_key(|(until, _)| *until)
+        .map(|(_, c)| c.to_string())
+}
+
+/// "Restore purchase": a reinstalled app asks for the code already bought for its device.
+/// Safe to answer: a code only unlocks the device it was issued for.
+async fn restore(State(st): State<Shared>, mut mp: Multipart) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let mut device = String::new();
+    while let Some(f) = mp.next_field().await.map_err(|_| err(400, "ข้อมูลไม่ถูกต้อง"))? {
+        if f.name() == Some("device") {
+            device = String::from_utf8_lossy(&f.bytes().await.map_err(|_| err(400, "ข้อมูลไม่ถูกต้อง"))?).trim().to_uppercase();
+        }
+    }
+    if device.len() < 4 || device.len() > 40 {
+        return Err(err(400, "ข้อมูลไม่ครบ"));
+    }
+    let (cfg, mem) = (&st.0, &st.1);
+    let mut m = mem.lock().unwrap();
+    if !rate_ok(&mut m, &device) {
+        return Err(err(429, "ลองบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่"));
+    }
+    best_code(&m.redeemed, &device, now_ms(), &[public_key(&cfg.seed)])
+        .map(|code| Json(json!({ "code": code })))
+        .ok_or_else(|| err(404, "ไม่พบการซื้อที่ยังไม่หมดอายุของเครื่องนี้"))
+}
+
 #[tokio::main]
 async fn main() {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("missing env {k}"));
@@ -136,7 +168,9 @@ async fn main() {
     let st: Shared = Arc::new((cfg, Mutex::new(Mem { redeemed, ..Default::default() })));
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))
+        .route("/time", get(|| async { Json(json!({ "now": now_ms() })) })) // the app's clock check
         .route("/redeem", post(redeem))
+        .route("/restore", post(restore))
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .with_state(st);
@@ -165,6 +199,20 @@ mod tests {
         assert!(check_slip(&slip(33.0, "นาย สมชาย ใจดี", NOW), 33, "ปฏิภาณ", NOW).unwrap_err().contains("บัญชีผู้ขาย"));
         assert!(check_slip(&slip(33.0, "นาย ปฏิภาณ ค", NOW - 25 * 3_600_000), 33, "ปฏิภาณ", NOW).unwrap_err().contains("เก่า"));
         assert!(check_slip(&json!({"data": {}}), 33, "x", NOW).is_err());
+    }
+
+    #[test]
+    fn restore_picks_the_longest_valid_code_for_the_device_only() {
+        let seed = [3u8; 32];
+        let keys = [public_key(&seed)];
+        let mut r = HashMap::new();
+        for (i, (plan_id, dev)) in [("premium_14d", "DEV1"), ("premium_365d", "DEV1"), ("premium_lifetime", "DEV2")].iter().enumerate() {
+            r.insert(format!("r{i}"), json!({"device": dev, "code": issue(&seed, plan_id, dev, NOW).unwrap()}));
+        }
+        let best = best_code(&r, "DEV1", NOW + 1000, &keys).unwrap();
+        assert_eq!(verify(&best, "DEV1", NOW + 1000, &keys).unwrap(), NOW + 365 * 86_400_000);
+        assert!(best_code(&r, "DEV1", NOW + 400 * 86_400_000, &keys).is_none(), "expired codes are not handed out");
+        assert!(best_code(&r, "DEV3", NOW, &keys).is_none());
     }
 
     #[test]

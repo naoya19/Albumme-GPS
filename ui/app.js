@@ -319,7 +319,29 @@ function setUntil(until) {
 async function initPremium() {
   const N = window.AndroidNative;
   if (N && N.deviceId) premium.device = N.deviceId();
-  if (tauri) { try { setUntil(await tauri.core.invoke('license_status', { device: premium.device })); } catch (_) {} }
+  if (!tauri) return;
+  const check = async () => { try { setUntil(await tauri.core.invoke('license_status', { device: premium.device })); } catch (_) {} };
+  await check();
+  // With internet, trust the server's clock: it stops a phone date set back from reviving an expired plan.
+  if (!SLIP_SERVER) return;
+  try {
+    const j = await (await fetch(SLIP_SERVER + '/time', { signal: AbortSignal.timeout(4000) })).json();
+    await tauri.core.invoke('sync_clock', { serverMs: j.now });
+    await check();
+  } catch (_) {}
+}
+
+// Reinstalled the app? Ask the server for the code already bought for this device.
+async function restorePurchase() {
+  const fd = new FormData();
+  fd.append('device', premium.device);
+  try {
+    const r = await fetch(SLIP_SERVER + '/restore', { method: 'POST', body: fd, signal: AbortSignal.timeout(15000) });
+    const j = await r.json();
+    if (!j.code) return showToast(j.error || 'กู้คืนไม่สำเร็จ');
+    document.getElementById('code-input').value = j.code;
+    activateCode();
+  } catch (_) { showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง'); }
 }
 
 function limitHit(e) {
@@ -346,7 +368,8 @@ function openPaywall(reason) {
     <div id="pay-box"></div><div id="my-code"></div>
     <p class="plan-help">ได้รับรหัสแล้ว? ใส่รหัสเพื่อเปิดใช้งาน</p>
     <textarea id="code-input" rows="2" placeholder="วางรหัสเปิดใช้งานที่นี่" style="width:100%"></textarea>
-    <button class="btn" id="activate-btn" style="width:100%; margin-top:8px;">เปิดใช้งาน</button>`);
+    <button class="btn" id="activate-btn" style="width:100%; margin-top:8px;">เปิดใช้งาน</button>
+    ${SLIP_SERVER ? '<button class="btn" id="restore-btn" style="width:100%; margin-top:8px;">กู้คืนการซื้อ (เคยซื้อแล้ว)</button>' : ''}`);
   if (isPremium() && tauri) tauri.core.invoke('saved_license').then(code => {
     const box = document.getElementById('my-code');
     if (!code || !box) return;
@@ -364,6 +387,8 @@ function openPaywall(reason) {
   });
   document.getElementById('pay-btn').onclick = showPayQr;
   document.getElementById('activate-btn').onclick = activateCode;
+  const rb = document.getElementById('restore-btn');
+  if (rb) rb.onclick = restorePurchase;
 }
 
 async function showPayQr() {
