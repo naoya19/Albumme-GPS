@@ -1029,3 +1029,10 @@ body { touch-action: pan-x pan-y; }
   background: var(--bg-app); color: var(--text-primary); border: 1px solid var(--border-color, rgba(128,128,128,.4)); box-shadow: 0 2px 8px rgba(0,0,0,.3); pointer-events: auto; touch-action: none; }
 #picker-bubble { position: absolute; right: 36px; top: 8px; padding: 8px 14px; border-radius: 14px; white-space: nowrap; font-weight: 700; font-size: 14px;
   background: rgba(30,30,30,.88); color: #fff; }
+.picker-folder { margin: 6px 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(128,128,128,.35); background: var(--bg-app); color: var(--text-primary);
+  font: inherit; font-weight: 700; text-align: left; }
+.picker-folder::after { content: " ▾"; }
+.folder-row { display: flex; justify-content: space-between; width: 100%; padding: 14px 4px; background: none; border: 0; border-bottom: 1px solid rgba(128,128,128,.2);
+  color: var(--text-primary); font: inherit; text-align: left; }
+.folder-row.on { font-weight: 800; color: var(--primary, #0d9488); }
+#picker-sheet { max-height: 60vh; overflow-y: auto; }

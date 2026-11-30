@@ -100,23 +100,23 @@ class AlbummeNative(private val act: ComponentActivity) {
             if (need.isEmpty()) openPicker() else galleryPerm.launch(need.toTypedArray())
         }
 
-        /** Camera photos only (DCIM, no screenshots) as [[id, takenMillis]...], newest taken first, to window.onImageIndex. Sorted here, not by the provider. */
+        /** All photos as [[id, takenMillis, folder]...], newest taken first, to window.onImageIndex (the UI filters by folder). Sorted here, not by the provider. */
         @JavascriptInterface fun listImageIndex() {
             io.execute {
-                val rows = ArrayList<LongArray>()
+                val rows = ArrayList<Pair<LongArray, String>>()
                 try {
-                    act.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.DATE_MODIFIED),
-                        "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Images.Media.RELATIVE_PATH} NOT LIKE ?", arrayOf("DCIM/%", "DCIM/Screenshots%"), null)?.use { c ->
+                    act.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.RELATIVE_PATH),
+                        null, null, null)?.use { c ->
                         while (c.moveToNext()) {
                             // DATE_TAKEN is often 0/null (copied files): fall back to added, then modified (seconds -> ms)
                             val t = c.getLong(1).takeIf { it > 0 } ?: (c.getLong(2) * 1000).takeIf { it > 0 } ?: (c.getLong(3) * 1000)
-                            rows.add(longArrayOf(c.getLong(0), t))
+                            rows.add(Pair(longArrayOf(c.getLong(0), t), c.getString(4) ?: ""))
                         }
                     }
                 } catch (_: Exception) {}
-                rows.sortWith(compareByDescending<LongArray> { it[1] }.thenByDescending { it[0] })
+                rows.sortWith(compareByDescending<Pair<LongArray, String>> { it.first[1] }.thenByDescending { it.first[0] })
                 val out = JSONArray()
-                rows.forEach { out.put(JSONArray().put(it[0]).put(it[1])) }
+                rows.forEach { out.put(JSONArray().put(it.first[0]).put(it.first[1]).put(it.second)) }
                 js("window.onImageIndex(" + JSONObject.quote(out.toString()) + ")")
             }
         }

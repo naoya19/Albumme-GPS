@@ -332,12 +332,12 @@ window.drainNative = async () => {
 };
 
 // ---- In-app gallery picker (Kotlin sends the sorted index, thumbnails load for visible tiles, originals import with GPS) ----
-const picker = { albumId: null, items: [], tiles: [], want: new Set(), busy: false, selected: [], io: null, hideT: 0 };
+const picker = { albumId: null, all: [], folder: 'camera', items: [], tiles: [], want: new Set(), busy: false, selected: [], io: null, hideT: 0 };
 const THUMB_BATCH = 40;
 
 window.openGalleryPicker = (albumId) => {
   if (picker.io) picker.io.disconnect();
-  Object.assign(picker, { albumId, items: [], tiles: [], busy: false, selected: [], io: null });
+  Object.assign(picker, { albumId, all: [], folder: 'camera', items: [], tiles: [], busy: false, selected: [], io: null });
   picker.want.clear();
   document.getElementById('picker-grid').innerHTML = '';
   document.getElementById('picker-status').textContent = 'กำลังโหลดรูป...';
@@ -346,9 +346,23 @@ window.openGalleryPicker = (albumId) => {
   window.AndroidNative.listImageIndex();
 };
 
-// [[id, takenMillis], ...] newest taken first
-window.onImageIndex = (json) => {
-  picker.items = JSON.parse(json);
+const isCamera = (f) => f.startsWith('DCIM/') && !f.startsWith('DCIM/Screenshots');
+const folderName = (f) => f.replace(/\/$/, '') || 'ไม่ระบุโฟลเดอร์';
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pickerPick = (key) => picker.all.filter((it) => key === 'all' ? true : key === 'camera' ? isCamera(it[2]) : it[2] === key);
+
+// [[id, takenMillis, folder], ...] newest taken first
+window.onImageIndex = (json) => { picker.all = JSON.parse(json); showPickerFolder('camera'); };
+
+function showPickerFolder(key) {
+  picker.folder = key;
+  if (picker.io) picker.io.disconnect();
+  picker.want.clear(); picker.tiles = [];
+  document.getElementById('picker-grid').innerHTML = '';
+  picker.items = pickerPick(key);
+  document.getElementById('picker-folder').textContent =
+    `${key === 'all' ? 'ทั้งหมด' : key === 'camera' ? 'รูปจากกล้อง' : folderName(key)} (${picker.items.length})`;
+  document.getElementById('picker-scroll').scrollTop = 0;
   const grid = document.getElementById('picker-grid');
   const sc = document.getElementById('picker-scroll');
   const frag = document.createDocumentFragment();
@@ -362,7 +376,7 @@ window.onImageIndex = (json) => {
   }, { root: sc, rootMargin: '600px 0px' });
   picker.tiles = picker.items.map(([id]) => {
     const tile = document.createElement('div');
-    tile.className = 'photo-tile';
+    tile.className = 'photo-tile' + (picker.selected.includes(id) ? ' selected' : '');
     tile.dataset.id = id;
     tile.onclick = () => togglePicked(id, tile);
     tile.appendChild(Object.assign(document.createElement('span'), { className: 'select-check' }));
@@ -372,9 +386,19 @@ window.onImageIndex = (json) => {
   });
   grid.appendChild(frag);
   document.getElementById('picker-status').textContent =
-    picker.items.length ? '' : 'ไม่พบรูปที่ถ่ายจากกล้องในเครื่อง (ตรวจสิทธิ์เข้าถึงรูปภาพ)';
+    picker.items.length ? '' : 'ไม่พบรูปในโฟลเดอร์นี้ (ตรวจสิทธิ์เข้าถึงรูปภาพ)';
   updatePickerThumb();
-};
+}
+
+function openPickerFolders() {
+  const seen = new Map();
+  for (const it of picker.all) seen.set(it[2], (seen.get(it[2]) || 0) + 1); // keeps newest-first folder order
+  const row = (key, name, n) => `<button class="folder-row${key === picker.folder ? ' on' : ''}" data-k="${esc(key)}"><span>${esc(name)}</span><span>${n}</span></button>`;
+  openModal(`<div class="modal-handle"></div><h3 class="modal-title">เลือกโฟลเดอร์</h3><div id="picker-sheet">`
+    + row('camera', 'รูปจากกล้อง', pickerPick('camera').length) + row('all', 'ทั้งหมด', picker.all.length)
+    + [...seen].map(([f, n]) => row(f, folderName(f), n)).join('') + '</div>');
+  document.querySelectorAll('#picker-sheet .folder-row').forEach((b) => b.onclick = () => { closeModal(); showPickerFolder(b.dataset.k); });
+}
 
 // one request in flight; always serves what is on screen now (a fast drag drops the tiles it passed)
 function pumpThumbs() {
