@@ -1536,6 +1536,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initTheme();
   initViewerSwipe();
   initPicker();
+  if (window.AndroidNative && window.AndroidNative.appBuild) document.getElementById('app-build').textContent = 'build ' + window.AndroidNative.appBuild();
   hydrateStaticIcons();
   if (tauri) { state.albums = []; state.photos = []; }
   renderHome();

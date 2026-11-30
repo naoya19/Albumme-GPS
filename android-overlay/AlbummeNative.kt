@@ -163,6 +163,11 @@ class AlbummeNative(private val act: ComponentActivity) {
             }
         }
 
+        /** Installed build number (versionCode), shown on the home screen so we can tell which APK is running. */
+        @JavascriptInterface fun appBuild(): String = try {
+            androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(act.packageManager.getPackageInfo(act.packageName, 0)).toString()
+        } catch (_: Exception) { "?" }
+
         @JavascriptInterface fun exitApp() = act.runOnUiThread { act.finish() }
 
         @JavascriptInterface fun openExternalUrl(url: String) {
