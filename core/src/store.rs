@@ -60,13 +60,19 @@ impl Data {
     }
 
     /// Albums that keep every feature on the free plan: the 3 oldest main albums plus the 3 oldest
-    /// sub-albums inside them. Everything else (only present after a Premium plan lapsed) is locked.
+    /// sub-albums inside each of them. Everything else (only present after a Premium plan lapsed) is locked.
     pub fn free_albums(&self) -> HashSet<&str> {
         let mut free: HashSet<&str> =
             self.albums.iter().rev().filter(|a| a.parent_id.is_none()).take(FREE_MAIN_ALBUMS).map(|a| a.id.as_str()).collect();
+        let mut per_parent: std::collections::HashMap<&str, usize> = Default::default();
         let subs: Vec<&str> = self.albums.iter().rev()
             .filter(|a| a.parent_id.as_deref().is_some_and(|p| free.contains(p)))
-            .take(FREE_SUB_ALBUMS).map(|a| a.id.as_str()).collect();
+            .filter(|a| {
+                let n = per_parent.entry(a.parent_id.as_deref().unwrap()).or_default();
+                *n += 1;
+                *n <= FREE_SUB_ALBUMS
+            })
+            .map(|a| a.id.as_str()).collect();
         free.extend(subs);
         free
     }
@@ -76,13 +82,13 @@ impl Data {
         self.albums.iter().filter(|a| !free.contains(a.id.as_str())).map(|a| a.id.clone()).collect()
     }
 
-    /// Free plan: 3 main albums and 3 sub-albums in total, and sub-albums only inside a free album.
+    /// Free plan: 3 main albums and 3 sub-albums per main album, and sub-albums only inside a free album.
     pub fn check_free_album(&self, parent_id: Option<&str>) -> Result<(), Error> {
         match parent_id {
             None if self.albums.iter().filter(|a| a.parent_id.is_none()).count() >= FREE_MAIN_ALBUMS => Err(Error::LimitAlbums),
             None => Ok(()),
             Some(p) if !self.free_albums().contains(p) => Err(Error::LimitLocked),
-            Some(_) if self.albums.iter().filter(|a| a.parent_id.is_some()).count() >= FREE_SUB_ALBUMS => Err(Error::LimitSubalbums),
+            Some(p) if self.albums.iter().filter(|a| a.parent_id.as_deref() == Some(p)).count() >= FREE_SUB_ALBUMS => Err(Error::LimitSubalbums),
             Some(_) => Ok(()),
         }
     }

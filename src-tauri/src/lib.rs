@@ -12,6 +12,9 @@ struct App {
     dir: PathBuf,
     /// Premium expiry in ms (0 = free plan). Only a verified signed license can set it.
     premium_until: AtomicI64,
+    /// Latest time ever seen (persisted), so setting the phone clock back cannot revive an expired license.
+    clock_mark: AtomicI64,
+    clock_saved: AtomicI64,
     keys: Vec<[u8; 32]>,
 }
 
@@ -19,8 +22,21 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+/// Phone time, but never earlier than the latest time seen before.
+// shortcut: wiping app data resets the mark (and the license with it), and a clock that was already
+// wrong when Premium was bought still counts; upgrade to a server-signed time if abuse shows up.
+fn trusted_now(app: &App) -> i64 {
+    let now = now_ms();
+    let mark = app.clock_mark.fetch_max(now, Ordering::Relaxed).max(now);
+    if mark - app.clock_saved.load(Ordering::Relaxed) > 60_000 {
+        app.clock_saved.store(mark, Ordering::Relaxed);
+        let _ = fs::write(app.dir.join("clock.txt"), mark.to_string());
+    }
+    mark
+}
+
 fn is_premium(app: &App) -> bool {
-    app.premium_until.load(Ordering::Relaxed) > now_ms()
+    app.premium_until.load(Ordering::Relaxed) > trusted_now(app)
 }
 
 fn now() -> String {
@@ -64,7 +80,7 @@ fn load(app: State<App>) -> Result<Snapshot, String> {
 fn license_status(app: State<App>, device: String) -> Result<i64, String> {
     let until = fs::read_to_string(app.dir.join("license.txt"))
         .ok()
-        .and_then(|t| albumme_core::verify(&t, &device, now_ms(), &app.keys).ok())
+        .and_then(|t| albumme_core::verify(&t, &device, trusted_now(&app), &app.keys).ok())
         .unwrap_or(0);
     app.premium_until.store(until, Ordering::Relaxed);
     Ok(until)
@@ -73,7 +89,7 @@ fn license_status(app: State<App>, device: String) -> Result<i64, String> {
 /// Unlocks Premium with a code issued for this device after payment.
 #[tauri::command]
 fn activate(app: State<App>, code: String, device: String) -> Result<i64, String> {
-    let until = albumme_core::verify(&code, &device, now_ms(), &app.keys).map_err(|e| e.to_string())?;
+    let until = albumme_core::verify(&code, &device, trusted_now(&app), &app.keys).map_err(|e| e.to_string())?;
     let clean: String = code.split_whitespace().collect();
     fs::write(app.dir.join("license.txt"), clean).map_err(|e| e.to_string())?;
     app.premium_until.store(until, Ordering::Relaxed);
@@ -216,7 +232,9 @@ fn open_app_with(dir: PathBuf, keys: Vec<[u8; 32]>) -> Result<App, Error> {
         store.save()?;
         remove_files(&expired, &dir);
     }
-    Ok(App { store: Mutex::new(store), dir, premium_until: AtomicI64::new(0), keys })
+    let mark = fs::read_to_string(dir.join("clock.txt")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+    Ok(App { store: Mutex::new(store), dir, premium_until: AtomicI64::new(0), keys,
+        clock_mark: AtomicI64::new(mark), clock_saved: AtomicI64::new(mark) })
 }
 
 fn with_commands<R: tauri::Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
@@ -358,6 +376,11 @@ mod tests {
         let p = call(&w, "add_photo", json!({"albumId": free_id, "path": "x.jpg", "lat": null, "lng": null})).unwrap();
         let pid = p["photos"][0]["id"].clone();
         assert_eq!(call(&w, "move_photos", json!({"ids": [pid], "target": locked_id})).unwrap_err(), json!("LIMIT_LOCKED"));
+
+        // a saved time in the future (clock set back afterwards) must not let a lapsed license live again
+        let app_state = w.state::<App>();
+        app_state.clock_mark.store(until.as_i64().unwrap() + 1000, Ordering::Relaxed);
+        assert_eq!(call(&w, "license_status", json!({"device": "DEV1"})).unwrap(), json!(0));
 
         let qr = call(&w, "payment_qr", json!({"plan": "premium_14d"})).unwrap();
         assert_eq!(qr[1], json!(33));

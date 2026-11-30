@@ -326,7 +326,7 @@ function limitHit(e) {
   const m = String(e);
   if (m.includes('LIMIT_ALBUMS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_MAIN_ALBUMS} อัลบั้มหลัก`);
   else if (m.includes('LIMIT_PHOTOS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_PHOTOS} รูปต่ออัลบั้ม`);
-  else if (m.includes('LIMIT_SUBALBUMS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_SUB_ALBUMS} อัลบั้มย่อย`);
+  else if (m.includes('LIMIT_SUBALBUMS')) openPaywall(`ใช้ฟรีได้สูงสุด ${FREE_SUB_ALBUMS} อัลบั้มย่อยต่ออัลบั้มหลัก`);
   else if (m.includes('LIMIT_LOCKED')) openPaywall('อัลบั้มนี้อยู่นอก 3 อัลบั้มฟรี ต้องใช้ Premium จึงจะใช้ฟังก์ชันนี้ได้');
   else return false;
   return true;
@@ -1486,7 +1486,7 @@ function openCreateAlbumModal(parentId) {
   if (!isPremium()) {
     if (!parentId && state.albums.filter(a => !a.parentId).length >= FREE_MAIN_ALBUMS) return limitHit('LIMIT_ALBUMS');
     if (parentId && isLocked(parentId)) return limitHit('LIMIT_LOCKED');
-    if (parentId && state.albums.filter(a => a.parentId).length >= FREE_SUB_ALBUMS) return limitHit('LIMIT_SUBALBUMS');
+    if (parentId && state.albums.filter(a => a.parentId === parentId).length >= FREE_SUB_ALBUMS) return limitHit('LIMIT_SUBALBUMS');
   }
   const title = parentId ? 'สร้างอัลบั้มย่อยใหม่' : 'สร้างอัลบั้มใหม่';
   openModal(`

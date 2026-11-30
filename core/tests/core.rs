@@ -175,6 +175,7 @@ fn free_plan_limits() {
         d.create_album(&format!("s{i}"), Some(&main), NOW).unwrap();
     }
     assert!(matches!(d.check_free_album(Some(&main)), Err(Error::LimitSubalbums)));
+    d.check_free_album(Some(&d.albums.iter().find(|a| a.parent_id.is_none() && a.id != main).unwrap().id.clone())).unwrap(); // per main album
     for _ in 0..FREE_PHOTOS_PER_ALBUM {
         d.check_free_photo(&main).unwrap();
         d.add_photo(&main, "x.jpg", None, None, NOW).unwrap();
