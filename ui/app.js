@@ -486,6 +486,11 @@ function applyTheme(t) {
   const n = document.getElementById('theme-name');
   if (n) n.textContent = t === 'dark' ? 'ธีมมืด (แตะเพื่อสลับเป็นสว่าง)' : 'ธีมสว่าง (แตะเพื่อสลับเป็นมืด)';
 }
+function toggleLang() {
+  try { localStorage.setItem('albumme_lang', window.__lang === 'en' ? 'th' : 'en'); } catch (_) {}
+  location.reload();
+}
+
 function toggleTheme() {
   const t = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
   applyTheme(t);
@@ -700,6 +705,8 @@ const state = {
   currentAlbumId: null,
   multiSelectMode: false,
   homeSelectMode: false,
+  subSelectMode: false,
+  subSelected: new Set(),
   homeSelected: new Set(),
   selectedPhotoIds: new Set(),
   selectedTrashIds: new Set(),
@@ -810,6 +817,8 @@ function handleBack() {
   }
   if (s === 'screen-picker') return closePicker();
   if (s === 'screen-album' && state.multiSelectMode) return toggleMultiSelect();
+  if (s === 'screen-album' && state.subSelectMode) return toggleSubSelect();
+  if (s === 'screen-search') return closeSearch();
   if (s === 'screen-album') return goBackFromAlbum();
   if (s === 'screen-map') return navigateTo('screen-album');
   if (s === 'screen-trash' || s === 'screen-backup') return navigateTo('screen-settings');
@@ -879,7 +888,7 @@ function renderHome() {
         ${sel ? `<div class="album-select-check">${state.homeSelected.has(alb.id) ? '✓' : ''}</div>` : ''}
         <div class="album-cover">${coverHtml}</div>
         <div class="album-info">
-          <h3 class="album-name">${escapeHtml(alb.name)}</h3>
+          <h3 class="album-name"><span translate="no">${escapeHtml(alb.name)}</span></h3>
           <div class="album-meta tabular-nums">
             <span>${albumPhotos.length} รูป${subText}</span>
           </div>
@@ -895,6 +904,8 @@ function renderHome() {
 function openAlbum(albumId) {
   state.currentAlbumId = albumId;
   state.multiSelectMode = false;
+  state.subSelectMode = false;
+  state.subSelected.clear();
   state.selectedPhotoIds.clear();
   navigateTo('screen-album');
 }
@@ -921,25 +932,30 @@ function renderAlbumDetail() {
   const subBtn = document.getElementById('btn-new-subalbum');
   if (album.parentId === null) {
     const subs = state.albums.filter(a => a.parentId === album.id);
+    const subSel = state.subSelectMode;
+    document.getElementById('btn-sub-select').textContent = subSel ? 'ยกเลิก' : 'เลือก';
+    document.getElementById('btn-delete-subs').textContent = `ลบ (${state.subSelected.size})`;
     subWrapper.style.display = 'block';
     subBtn.style.display = 'inline-flex';
     document.getElementById('subalbum-count-label').textContent = subs.length;
     document.getElementById('subalbum-grid').innerHTML = subs.map(s => {
       const count = state.photos.filter(p => !p.inTrash && p.albumId === s.id).length;
       return `
-        <div class="subalbum-chip" onclick="openAlbum('${s.id}')" oncontextmenu="event.preventDefault(); openAlbumContextMenu('${s.id}')">
+        <div class="subalbum-chip ${subSel && state.subSelected.has(s.id) ? 'selected' : ''}" onclick="${subSel ? `toggleSubAlbum('${s.id}')` : `openAlbum('${s.id}')`}" oncontextmenu="event.preventDefault(); ${subSel ? '' : `openAlbumContextMenu('${s.id}')`}">
+          ${subSel ? `<div class="album-select-check" style="position:static; flex:none;">${state.subSelected.has(s.id) ? '✓' : ''}</div>` : ''}
           <div class="subalbum-icon">${renderIconHtml('folder', 26)}</div>
           <div class="subalbum-text">
-            <div class="subalbum-title">${escapeHtml(s.name)}</div>
+            <div class="subalbum-title"><span translate="no">${escapeHtml(s.name)}</span></div>
             <div class="subalbum-count tabular-nums">${count} รูป</div>
           </div>
-          <span onclick="event.stopPropagation(); openAlbumContextMenu('${s.id}')" style="color:var(--text-muted); padding:4px;">⋮</span>
+          ${subSel ? '' : `<span onclick="event.stopPropagation(); openAlbumContextMenu('${s.id}')" style="color:var(--text-muted); padding:4px;">⋮</span>`}
         </div>
       `;
     }).join('');
   } else {
     subWrapper.style.display = 'none';
     subBtn.style.display = 'none';
+    state.subSelectMode = false;
   }
 
   const photos = state.photos.filter(p => !p.inTrash && p.albumId === album.id);
@@ -947,7 +963,8 @@ function renderAlbumDetail() {
   document.getElementById('album-photo-count-label').textContent = `${photos.length} รูป`;
 
   document.getElementById('btn-toggle-select').textContent = state.multiSelectMode ? 'ยกเลิก' : 'เลือก';
-  document.getElementById('album-fab-dock').style.display = state.multiSelectMode ? 'none' : 'flex';
+  document.getElementById('album-fab-dock').style.display = state.multiSelectMode || state.subSelectMode ? 'none' : 'flex';
+  document.getElementById('sub-select-dock').style.display = state.subSelectMode ? 'flex' : 'none';
   document.getElementById('album-select-dock').style.display = state.multiSelectMode ? 'flex' : 'none';
   document.getElementById('btn-share-selected').innerHTML = `${renderIconHtml('share', 26)} แชร์ (${state.selectedPhotoIds.size})`;
 
@@ -1046,7 +1063,14 @@ function moveSelectedToTrash() {
   confirmModal(`ลบ ${state.selectedPhotoIds.size} รูป?`, 'รูปจะถูกย้ายไปถังขยะ กู้คืนได้ภายใน 30 วัน', 'ยืนยันการลบ', 'moveSelectedToTrashNow()');
 }
 
+// The camera copy in the phone's Pictures goes when the app's photo is deleted; the reverse never happens (the app keeps its own file).
+function dropGallery(photos) {
+  const n = photos.filter(p => p.path).map(p => String(p.path).split(/[\\/]/).pop());
+  try { if (n.length && window.AndroidNative && window.AndroidNative.deleteGalleryCopies) window.AndroidNative.deleteGalleryCopies(JSON.stringify(n)); } catch (_) {}
+}
+
 function moveSelectedToTrashNow() {
+  dropGallery(state.photos.filter(p => state.selectedPhotoIds.has(p.id)));
   state.photos.forEach(p => {
     if (state.selectedPhotoIds.has(p.id)) p.inTrash = true;
   });
@@ -1164,9 +1188,6 @@ function applyViewerZoom() {
   img.classList.toggle('zoomed', vz.s > 1.01);
 }
 function resetViewerZoom() { vz.s = 1; vz.x = 0; vz.y = 0; applyViewerZoom(); }
-function toggleViewerZoom() {
-  if (vz.s > 1) resetViewerZoom(); else { vz.s = 2.5; applyViewerZoom(); }
-}
 
 // Neighbour photos sit left/right of the current one so a drag moves them together (like the system gallery).
 const vSlide = { busy: false, axis: null, dx: 0, t0: 0 };
@@ -1321,6 +1342,7 @@ function deleteCurrentPhotoToTrash() {
 function deleteCurrentPhotoNow() {
   const photo = state.photos.find(p => p.id === state.viewerPhotoIds[state.viewerIndex]);
   if (!photo) return;
+  dropGallery([photo]);
   photo.inTrash = true;
   native('trash', { ids: [photo.id] });
   state.viewerPhotoIds.splice(state.viewerIndex, 1);
@@ -1432,7 +1454,7 @@ function renderGlobalSearch() {
     return `
       <div class="photo-tile" onclick="openViewer('${p.id}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
         <img src="${p.src}" alt="" loading="lazy" />
-        <div class="tile-caption-bar">${escapeHtml(alb ? alb.name : '')}</div>
+        <div class="tile-caption-bar"><span translate="no">${escapeHtml(alb ? alb.name : '')}</span></div>
       </div>
     `;
   }).join('');
@@ -1468,7 +1490,7 @@ function renderTrash() {
       <div class="photo-tile ${isSel ? 'selected' : ''}" onclick="toggleTrashItem('${p.id}')">
         <div class="select-check">${isSel ? '✓' : ''}</div>
         <img src="${p.src}" alt="" loading="lazy" />
-        <div class="tile-caption-bar">${escapeHtml(alb ? alb.name : 'ไม่ทราบอัลบั้ม')}</div>
+        <div class="tile-caption-bar">${alb ? `<span translate="no">${escapeHtml(alb.name)}</span>` : 'ไม่ทราบอัลบั้ม'}</div>
       </div>
     `;
   }).join('');
@@ -1666,7 +1688,7 @@ function openAlbumContextMenu(albumId) {
   if (!alb) return;
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title">${renderIconHtml('folder', 26)} ${escapeHtml(alb.name)}</h3>
+    <h3 class="modal-title">${renderIconHtml('folder', 26)} <span translate="no">${escapeHtml(alb.name)}</span></h3>
     <div style="display:flex; flex-direction:column; gap:10px; margin-top:12px;">
       <button class="btn btn-secondary" style="width:100%; justify-content:flex-start;" onclick="openRenameAlbumModal('${alb.id}')">
         ${renderIconHtml('pen', 24)}
@@ -1728,26 +1750,64 @@ function confirmDeleteSelectedAlbums() {
   confirmModal(`ลบ ${n} อัลบั้ม?`, 'อัลบั้มย่อยและรูปภาพทั้งหมดภายในอัลบั้มที่เลือกจะถูกลบถาวร', 'ยืนยันการลบ', 'deleteSelectedAlbumsNow()');
 }
 
-async function deleteSelectedAlbumsNow() {
-  const ids = [...state.homeSelected];
+async function removeAlbums(ids) {
   for (const id of ids) {
     const gone = [id, ...state.albums.filter(a => a.parentId === id).map(a => a.id)];
+    dropGallery(state.photos.filter(p => gone.includes(p.albumId)));
     state.albums = state.albums.filter(a => !gone.includes(a.id));
     state.photos = state.photos.filter(p => !gone.includes(p.albumId));
     await native('delete_album', { id });
   }
-  state.homeSelected.clear();
-  state.homeSelectMode = false;
   closeModal();
-  renderHome();
   showToast(`ลบ ${ids.length} อัลบั้มเรียบร้อยแล้ว`);
 }
+
+async function deleteSelectedAlbumsNow() {
+  const ids = [...state.homeSelected];
+  await removeAlbums(ids);
+  state.homeSelected.clear();
+  state.homeSelectMode = false;
+  renderHome();
+}
+
+function toggleSubSelect() {
+  state.subSelectMode = !state.subSelectMode;
+  state.subSelected.clear();
+  renderAlbumDetail();
+}
+
+function toggleSubAlbum(id) {
+  if (state.subSelected.has(id)) state.subSelected.delete(id); else state.subSelected.add(id);
+  renderAlbumDetail();
+}
+
+function selectAllSubs() {
+  const all = state.albums.filter(a => a.parentId === state.currentAlbumId).map(a => a.id);
+  if (state.subSelected.size === all.length) state.subSelected.clear(); else all.forEach(id => state.subSelected.add(id));
+  renderAlbumDetail();
+}
+
+function confirmDeleteSelectedSubs() {
+  const n = state.subSelected.size;
+  if (!n) return showToast('กรุณาเลือกอัลบั้มก่อน');
+  confirmModal(`ลบ ${n} อัลบั้ม?`, 'รูปภาพทั้งหมดภายในอัลบั้มที่เลือกจะถูกลบถาวร', 'ยืนยันการลบ', 'deleteSelectedSubsNow()');
+}
+
+async function deleteSelectedSubsNow() {
+  await removeAlbums([...state.subSelected]);
+  state.subSelected.clear();
+  state.subSelectMode = false;
+  renderAlbumDetail();
+}
+
+function openSearch() { state.searchFrom = state.currentScreen; navigateTo('screen-search'); }
+function closeSearch() { navigateTo(state.searchFrom || 'screen-home'); }
 
 function confirmDeleteAlbum(albumId) {
   const alb = state.albums.find(a => a.id === albumId);
   openModal(`
     <div class="modal-handle"></div>
-    <h3 class="modal-title" style="color:var(--danger);">${renderIconHtml('trash_full', 24)} ลบอัลบั้ม "${escapeHtml(alb.name)}"?</h3>
+    <h3 class="modal-title" style="color:var(--danger);">${renderIconHtml('trash_full', 24)} ลบอัลบั้ม "<span translate="no">${escapeHtml(alb.name)}</span>"?</h3>
     <p style="font-size:0.88rem; color:var(--text-secondary);">อัลบั้มย่อยและรูปภาพทั้งหมดภายในอัลบั้มนี้จะถูกลบไปด้วย</p>
     <div class="modal-btn-row">
       <button class="btn btn-secondary" onclick="closeModal()">ยกเลิก</button>
@@ -1759,6 +1819,7 @@ function confirmDeleteAlbum(albumId) {
 function executeDeleteAlbum(albumId) {
   const subIds = state.albums.filter(a => a.parentId === albumId).map(a => a.id);
   const allTargetIds = [albumId, ...subIds];
+  dropGallery(state.photos.filter(p => allTargetIds.includes(p.albumId)));
   state.albums = state.albums.filter(a => !allTargetIds.includes(a.id));
   state.photos = state.photos.filter(p => !allTargetIds.includes(p.albumId));
   native('delete_album', { id: albumId });
@@ -1778,8 +1839,8 @@ function openMoveModal() {
       ${targets.map(t => `
         <button class="btn btn-secondary" style="width:100%; justify-content:flex-start;" onclick="executeMovePhotos('${t.id}')">
           ${t.parentId ? '<span style="opacity:0.6;">↳</span>' : ''}
-          ${renderIconHtml('folder', 22)}
-          <span>${escapeHtml(t.name)}</span>
+          ${renderIconHtml(t.parentId ? 'folder' : 'camera', 22)}
+          <span><span translate="no">${escapeHtml(t.name)}</span></span>
         </button>
       `).join('')}
     </div>

@@ -1073,3 +1073,6 @@ body { touch-action: pan-x pan-y; }
 .album-card.selected { outline: 2px solid var(--primary, #0d9488); }
 .album-select-check { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--border-strong, #94a3b8); display: flex; align-items: center; justify-content: center; font-weight: 800; flex-shrink: 0; }
 .album-card.selected .album-select-check { background: var(--primary, #0d9488); border-color: var(--primary, #0d9488); color: #fff; }
+
+.subalbum-chip.selected { outline: 2px solid var(--primary, #0d9488); }
+.subalbum-chip.selected .album-select-check { background: var(--primary, #0d9488); border-color: var(--primary, #0d9488); color: #fff; }

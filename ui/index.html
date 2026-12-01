@@ -153,11 +153,12 @@
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
           <div style="min-width:0;">
-            <h2 id="album-view-title" class="topbar-title">ชื่ออัลบั้ม</h2>
+            <h2 id="album-view-title" translate="no" class="topbar-title">ชื่ออัลบั้ม</h2>
             <p id="album-view-subtitle" class="topbar-subtitle">0 รูป</p>
           </div>
         </div>
         <div class="topbar-actions">
+          <button class="icon-btn" onclick="openSearch()" title="ค้นหารูปข้ามอัลบั้ม" aria-label="ค้นหารูปข้ามอัลบั้ม"><span data-icon="search" data-size="24"></span></button>
           <button id="btn-toggle-select" class="btn btn-secondary btn-sm" onclick="toggleMultiSelect()">เลือก</button>
         </div>
       </header>
@@ -179,7 +180,8 @@
         <div id="subalbums-wrapper">
           <div class="section-label">
             <span>อัลบั้มย่อย</span>
-            <span id="subalbum-count-label" class="tabular-nums">0</span>
+            <span style="display:inline-flex; align-items:center; gap:8px;"><span id="subalbum-count-label" class="tabular-nums">0</span>
+            <button id="btn-sub-select" class="btn btn-secondary btn-sm" onclick="toggleSubSelect()">เลือก</button></span>
           </div>
           <div id="subalbum-grid" class="subalbum-grid"></div>
         </div>
@@ -216,6 +218,11 @@
         </button>
       </div>
 
+      <div id="sub-select-dock" class="bottom-dock" style="display:none; justify-content:space-between;">
+        <button class="btn btn-secondary btn-sm" onclick="selectAllSubs()">ทั้งหมด</button>
+        <button id="btn-delete-subs" class="btn btn-danger-soft btn-sm" onclick="confirmDeleteSelectedSubs()">ลบ (0)</button>
+      </div>
+
       <!-- Multi-Select Mode: Bottom Action Bar -->
       <div id="album-select-dock" class="bottom-dock" style="display:none; justify-content:space-between;">
         <button class="btn btn-secondary btn-sm" onclick="selectAllInAlbum()">ทั้งหมด</button>
@@ -242,9 +249,7 @@
           ‹ ย้อนกลับ
         </button>
         <span id="viewer-counter" class="tabular-nums" style="font-size:0.85rem; color:#CBD5E1;">1 / 1</span>
-        <button class="btn btn-sm" style="background:rgba(255,255,255,0.12); color:#FFF;" onclick="toggleViewerZoom()">
-          <span data-icon="search" data-size="18"></span> ซูม
-        </button>
+        <span style="width:64px;"></span>
       </header>
 
       <div class="viewer-stage" id="viewer-stage">
@@ -258,7 +263,7 @@
           <div class="viewer-comment-header">
             <span style="display:inline-flex; align-items:center; gap:6px;">
               <span data-icon="pen" data-size="16"></span>
-              <span>คอมเมนต์ / รายละเอียดหน้างาน</span>
+              <span>คอมเมนต์</span>
             </span>
             <span id="comment-save-status" style="color:#5EEAD4;">บันทึกอัตโนมัติแล้ว</span>
           </div>
@@ -315,7 +320,7 @@
           <img id="map-card-img" class="map-pin-thumb" src="" alt="" />
           <div style="flex:1; min-width:0;">
             <div id="map-card-date" class="tabular-nums" style="font-size:0.75rem; color:var(--primary-text); font-weight:600;"></div>
-            <div id="map-card-addr" style="font-size:0.85rem; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+            <div id="map-card-addr" translate="no" style="font-size:0.85rem; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
           </div>
           <button class="btn btn-primary btn-sm" onclick="openPhotoFromMapCard()">ดูรูปนี้</button>
         </div>
@@ -336,7 +341,7 @@
     <section id="screen-search" class="screen" aria-label="ค้นหารูป">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-btn" onclick="navigateTo('screen-home')" aria-label="ย้อนกลับ">
+          <button class="icon-btn" onclick="closeSearch()" aria-label="ย้อนกลับ">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
           <span data-icon="search" data-size="26"></span>
@@ -438,6 +443,10 @@
           <span id="theme-ico" class="settings-row-ico">🌙</span>
           <span class="settings-row-text">ธีม<small id="theme-name">สลับสว่าง / มืด</small></span>
         </button>
+        <button class="settings-row" onclick="toggleLang()">
+          <span class="settings-row-ico">🌐</span>
+          <span class="settings-row-text">ภาษา / Language<small id="lang-name">ไทย (แตะเพื่อเปลี่ยนเป็น English)</small></span>
+        </button>
         <button class="settings-row" onclick="navigateTo('screen-backup')">
           <span class="settings-row-ico" data-icon="backup" data-size="26"></span>
           <span class="settings-row-text">สำรอง / กู้คืนข้อมูล<small>สำรองรูปและอัลบั้ม หรือกู้คืนจากโฟลเดอร์สำรอง</small></span>
@@ -514,6 +523,7 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

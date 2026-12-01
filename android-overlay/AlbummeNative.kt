@@ -157,6 +157,8 @@ class AlbummeNative(private val act: ComponentActivity) {
         }
 
         /** Backup: Rust already wrote the manifest at [manifestPath]; ask for a target folder, then copy. */
+        @JavascriptInterface fun deleteGalleryCopies(namesJson: String) { io.execute { this@AlbummeNative.deleteGalleryCopies(namesJson) } }
+
         @JavascriptInterface fun startBackup(manifestPath: String) = act.runOnUiThread {
             prefs.edit().putString("treeMode", "backup").putString("manifest", manifestPath).apply()
             tree.launch(null)
@@ -374,6 +376,25 @@ class AlbummeNative(private val act: ComponentActivity) {
             val uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
             cr.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } }
             cr.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            // remember which gallery copy belongs to this photo (Rust keeps the file name), so deleting it in the app removes the copy too
+            val map = JSONObject(prefs.getString("galmap", "{}") ?: "{}")
+            prefs.edit().putString("galmap", map.put(f.name, uri.toString()).toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    /** Deletes the Pictures copies of the given app photo file names; copies we did not create (or lost after reinstall) are skipped. */
+    private fun deleteGalleryCopies(namesJson: String) {
+        try {
+            val names = JSONArray(namesJson)
+            val map = JSONObject(prefs.getString("galmap", "{}") ?: "{}")
+            for (i in 0 until names.length()) {
+                val n = names.getString(i)
+                val u = map.optString(n)
+                if (u.isEmpty()) continue
+                try { act.contentResolver.delete(Uri.parse(u), null, null) } catch (_: Exception) {}
+                map.remove(n)
+            }
+            prefs.edit().putString("galmap", map.toString()).apply()
         } catch (_: Exception) {}
     }
 

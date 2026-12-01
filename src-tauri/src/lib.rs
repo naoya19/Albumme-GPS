@@ -169,10 +169,12 @@ fn import_photo(app: State<App>, album_id: String, src: String, lat: Option<f64>
     let photos = app.dir.join("photos");
     fs::create_dir_all(&photos).map_err(|e| e.to_string())?;
     let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("jpg");
-    let mut dest = photos.join(format!("{}.{ext}", chrono::Utc::now().timestamp_millis()));
+    // keep the temp file's (unique) name: Kotlin maps it to the gallery copy so a delete here removes that copy too
+    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("photo").to_string();
+    let mut dest = photos.join(format!("{stem}.{ext}"));
     let mut n = 1;
     while dest.exists() {
-        dest = photos.join(format!("{}-{n}.{ext}", chrono::Utc::now().timestamp_millis()));
+        dest = photos.join(format!("{stem}-{n}.{ext}"));
         n += 1;
     }
     fs::copy(&src, &dest).map_err(|e| e.to_string())?;
