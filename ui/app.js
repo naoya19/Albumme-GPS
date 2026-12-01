@@ -344,33 +344,33 @@ async function initPremium() {
   } catch (_) {}
 }
 
+// POST a form to the license server; always returns an object ({code} or {error}) with a reason a person can report.
+async function postForm(path, fields) {
+  const fd = new FormData();
+  for (const k in fields) fd.append(k, fields[k]);
+  let r;
+  try { r = await fetch(SLIP_SERVER + path, { method: 'POST', body: fd, signal: AbortSignal.timeout(15000) }); }
+  catch (e) { return { error: `เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (${e.name || 'error'}) ตรวจอินเทอร์เน็ตแล้วลองใหม่` }; }
+  try { return await r.json(); }
+  catch (_) { return { error: `เซิร์ฟเวอร์ตอบ HTTP ${r.status} (เซิร์ฟเวอร์ยังเป็นรุ่นเก่าหรือไม่?)` }; }
+}
+
+async function useServerCode(path, fields, failMsg) {
+  const j = await postForm(path, fields);
+  if (!j.code) return showToast(j.error || failMsg);
+  document.getElementById('code-input').value = j.code;
+  activateCode();
+}
+
 // New phone: paste the old code into the box, the server re-issues it for this device (2 moves a month).
-async function transferPurchase() {
+function transferPurchase() {
   const code = document.getElementById('code-input').value.trim();
   if (!code) return showToast('วางรหัสเดิมจากเครื่องเก่าในช่องก่อน');
-  const fd = new FormData();
-  fd.append('device', premium.device); fd.append('code', code);
-  try {
-    const r = await fetch(SLIP_SERVER + '/transfer', { method: 'POST', body: fd, signal: AbortSignal.timeout(15000) });
-    const j = await r.json();
-    if (!j.code) return showToast(j.error || 'ย้ายสิทธิ์ไม่สำเร็จ');
-    document.getElementById('code-input').value = j.code;
-    activateCode();
-  } catch (_) { showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง'); }
+  return useServerCode('/transfer', { device: premium.device, code }, 'ย้ายสิทธิ์ไม่สำเร็จ');
 }
 
 // Reinstalled the app? Ask the server for the code already bought for this device.
-async function restorePurchase() {
-  const fd = new FormData();
-  fd.append('device', premium.device);
-  try {
-    const r = await fetch(SLIP_SERVER + '/restore', { method: 'POST', body: fd, signal: AbortSignal.timeout(15000) });
-    const j = await r.json();
-    if (!j.code) return showToast(j.error || 'กู้คืนไม่สำเร็จ');
-    document.getElementById('code-input').value = j.code;
-    activateCode();
-  } catch (_) { showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง'); }
-}
+const restorePurchase = () => useServerCode('/restore', { device: premium.device }, 'กู้คืนไม่สำเร็จ');
 
 function limitHit(e) {
   const m = String(e);
