@@ -500,25 +500,27 @@ mod tests {
         let old = tmp.path().join("Albummy_Backup_old");
         fs::create_dir_all(&old).unwrap();
         fs::write(old.join("photo_1.jpg"), b"jpegbytes").unwrap();
+        fs::write(old.join("photo_3.jpg"), b"jpegbytes").unwrap(); // real old backups: record says "jpeg", the file is .jpg
         fs::write(old.join("data.json"), r#"{"format":"albummy-backup-v1","albums":[{"id":"album_1","name":"Old","parentId":null,"createdAt":"2026-10-01T00:00:00.000Z"}],
           "photos":[{"id":"photo_1","albumId":"album_1","uri":"file:///old.jpg","createdAt":"2026-10-02T00:00:00.000Z","latitude":13.8,"longitude":100.3,"comment":"hi","backupExt":"jpg","hasFile":true},
+                    {"id":"photo_3","albumId":"album_1","uri":"file:///x3.jpeg","createdAt":"2026-10-04T00:00:00.000Z","backupExt":"jpeg","hasFile":true},
                     {"id":"photo_2","albumId":"album_1","uri":"file:///gone.jpg","createdAt":"2026-10-03T00:00:00.000Z","backupExt":"jpg","hasFile":false}]}"#).unwrap();
 
         assert_eq!(call(&w, "restore_backup", json!({"dir": old.to_string_lossy()})).unwrap_err(), json!("LIMIT_RESTORE"));
         let code = albumme_core::issue(&seed, "premium_30d", "DEV1", now_ms()).unwrap();
         call(&w, "activate", json!({"code": code, "device": "DEV1"})).unwrap();
         let r = call(&w, "restore_backup", json!({"dir": old.to_string_lossy()})).unwrap();
-        assert_eq!(r[1]["photosAdded"], json!(1));
+        assert_eq!(r[1]["photosAdded"], json!(2), "both the .jpg and the jpeg-vs-jpg photo are found");
         assert_eq!(r[2], json!(1), "the photo without a file is skipped");
-        assert_eq!((r[3].clone(), r[4].clone()), (json!(2), json!(1)), "2 records in the backup, 1 image file in the folder");
-        let photo = &r[0]["photos"][0];
+        assert_eq!((r[3].clone(), r[4].clone()), (json!(3), json!(2)), "3 records in the backup, 2 image files in the folder");
+        let photo = r[0]["photos"].as_array().unwrap().iter().find(|p| p["id"] == "photo_1").unwrap();
         assert_eq!(photo["comment"], json!("hi"));
         assert!(std::path::Path::new(photo["path"].as_str().unwrap()).is_file(), "image copied into the app");
         assert!(!old.exists(), "temporary restore folder is removed");
 
         // our own manifest is readable by the same parser (new -> new)
         let m = call(&w, "backup_manifest", json!({})).unwrap();
-        assert_eq!(m[1], json!(1));
+        assert_eq!(m[1], json!(2));
         let parsed = albumme_core::parse_backup(&fs::read_to_string(m[0].as_str().unwrap()).unwrap()).unwrap();
         assert!(parsed.photos[0].has_file && parsed.photos[0].backup_ext.as_deref() == Some("jpg"));
     }
