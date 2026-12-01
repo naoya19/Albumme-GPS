@@ -94,6 +94,14 @@ fn sync_clock(app: State<App>, server_ms: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// Forgets the saved license (the server says it was moved to another device).
+#[tauri::command]
+fn clear_license(app: State<App>) -> Result<(), String> {
+    let _ = fs::remove_file(app.dir.join("license.txt"));
+    app.premium_until.store(0, Ordering::Relaxed);
+    Ok(())
+}
+
 /// The saved activation code, so the customer can keep a copy (empty if none).
 #[tauri::command]
 fn saved_license(app: State<App>) -> Result<String, String> {
@@ -253,7 +261,7 @@ fn open_app_with(dir: PathBuf, keys: Vec<[u8; 32]>) -> Result<App, Error> {
 
 fn with_commands<R: tauri::Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.invoke_handler(tauri::generate_handler![
-        load, license_status, saved_license, sync_clock, activate, payment_qr, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
+        load, license_status, saved_license, sync_clock, clear_license, activate, payment_qr, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
         trash, restore, delete_forever, empty_trash, move_photos
     ])
 }
@@ -376,6 +384,9 @@ mod tests {
 
         // after a restart the saved license is re-checked
         assert_eq!(call(&w, "saved_license", json!({})).unwrap(), json!(code));
+        call(&w, "clear_license", json!({})).unwrap();
+        assert_eq!(call(&w, "saved_license", json!({})).unwrap(), json!(""));
+        call(&w, "activate", json!({"code": code, "device": "DEV1"})).unwrap(); // put it back for the rest of the test
         assert_eq!(call(&w, "license_status", json!({"device": "DEV1"})).unwrap(), until);
         assert_eq!(call(&w, "license_status", json!({"device": "STOLEN"})).unwrap(), json!(0));
         assert_eq!(call(&w, "create_album", json!({"name": "5th", "parentId": null})).unwrap_err(), json!("LIMIT_ALBUMS"));

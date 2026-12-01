@@ -147,7 +147,8 @@ fn transfer_code(redeemed: &mut HashMap<String, Value>, seed: &[u8; 32], new_dev
         return Err((400, "รหัสนี้เป็นของเครื่องนี้อยู่แล้ว".into()));
     }
     let key = format!("transfer:{}:{new_dev}:{until}", old_dev.to_uppercase());
-    if let Some(prev) = redeemed.get(&key) { // a retry gets the same code back and is not counted twice
+    if let Some(prev) = redeemed.get_mut(&key) { // a retry gets the same code back and is not counted twice
+        prev["at"] = json!(now_ms); // moving back to this device again later must count as the newest move
         return Ok(prev["code"].as_str().unwrap_or_default().to_string());
     }
     let clean: String = old_code.split_whitespace().collect();
@@ -160,6 +161,28 @@ fn transfer_code(redeemed: &mut HashMap<String, Value>, seed: &[u8; 32], new_dev
     let code = issue_until(seed, &plan_id, new_dev, until).map_err(|_| (500, "ออกรหัสไม่สำเร็จ".to_string()))?;
     redeemed.insert(key, json!({ "device": new_dev, "plan": plan_id, "code": code, "root": root, "from": old_dev, "at": now_ms }));
     Ok(code)
+}
+
+/// True when the license of `device` was moved to another device and not moved back since.
+fn is_revoked(redeemed: &HashMap<String, Value>, device: &str) -> bool {
+    let at = |r: &&Value| r["at"].as_i64().unwrap_or(0);
+    let moves = || redeemed.values().filter(|r| r["from"].is_string());
+    let out = moves().filter(|r| r["from"].as_str().is_some_and(|f| f.eq_ignore_ascii_case(device))).map(|r| at(&r)).max();
+    let back = moves().filter(|r| r["device"].as_str().is_some_and(|d| d.eq_ignore_ascii_case(device))).map(|r| at(&r)).max();
+    out.is_some_and(|o| o >= back.unwrap_or(0))
+}
+
+/// The app asks at startup whether its code is still the active one for its device.
+async fn check(State(st): State<Shared>, mut mp: Multipart) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let mut code = String::new();
+    while let Some(f) = mp.next_field().await.map_err(|_| err(400, "ข้อมูลไม่ถูกต้อง"))? {
+        if f.name() == Some("code") {
+            code = String::from_utf8_lossy(&f.bytes().await.map_err(|_| err(400, "ข้อมูลไม่ถูกต้อง"))?).trim().to_string();
+        }
+    }
+    let (_, device) = token_parts(&code).ok_or_else(|| err(400, "รหัสไม่ถูกต้อง"))?;
+    let revoked = is_revoked(&st.1.lock().unwrap().redeemed, &device);
+    Ok(Json(json!({ "revoked": revoked })))
 }
 
 async fn transfer(State(st): State<Shared>, mut mp: Multipart) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -221,6 +244,7 @@ async fn main() {
         .route("/redeem", post(redeem))
         .route("/restore", post(restore))
         .route("/transfer", post(transfer))
+        .route("/check", post(check))
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .with_state(st);
@@ -282,6 +306,15 @@ mod tests {
         assert_eq!(transfer_code(&mut r, &seed, "DEV1", &old, NOW + 5000).unwrap_err().0, 400);
         assert!(transfer_code(&mut r, &seed, "DEV5", "junk", NOW).is_err());
         assert!(best_code(&r, "DEV3", NOW + 5000, &keys).is_some(), "restore finds the moved license");
+        assert!(is_revoked(&r, "DEV1") && is_revoked(&r, "DEV2"), "old devices lose the license");
+        assert!(!is_revoked(&r, "DEV3") && !is_revoked(&r, "NEW"), "current device and strangers are fine");
+        // moving back to DEV1 later makes it the active one again (and DEV3 the stale one)
+        transfer_code(&mut r, &seed, "DEV1", &c1, NOW + 6000).unwrap_err(); // limit hit: back-moves count too
+        let mut r2 = HashMap::new();
+        r2.insert("s".to_string(), json!({"device": "DEV1", "code": old, "root": "DEV1", "at": NOW}));
+        let b = transfer_code(&mut r2, &seed, "DEV2", &old, NOW + 1000).unwrap();
+        transfer_code(&mut r2, &seed, "DEV1", &b, NOW + 2000).unwrap();
+        assert!(!is_revoked(&r2, "DEV1") && is_revoked(&r2, "DEV2"));
     }
 
     #[test]

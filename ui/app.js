@@ -329,6 +329,19 @@ async function initPremium() {
     await tauri.core.invoke('sync_clock', { serverMs: j.now });
     await check();
   } catch (_) {}
+  if (!isPremium()) return;
+  // Was the license moved to a newer phone? Then this one goes back to the free plan.
+  try {
+    const fd = new FormData();
+    fd.append('code', await tauri.core.invoke('saved_license'));
+    const r = await (await fetch(SLIP_SERVER + '/check', { method: 'POST', body: fd, signal: AbortSignal.timeout(6000) })).json();
+    if (r.revoked) {
+      await tauri.core.invoke('clear_license');
+      setUntil(0);
+      await native('load');
+      showToast('สิทธิ์ Premium ถูกย้ายไปเครื่องอื่นแล้ว');
+    }
+  } catch (_) {}
 }
 
 // New phone: paste the old code into the box, the server re-issues it for this device (2 moves a month).
