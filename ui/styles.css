@@ -1041,8 +1041,12 @@ body { touch-action: pan-x pan-y; }
 #premium-btn.on { background: rgba(250, 204, 21, .25); }
 .plan-reason { font-weight: 700; margin: 4px 0 8px; }
 .plan-status { color: var(--primary, #0d9488); font-weight: 700; margin: 0 0 8px; }
-.plan-perks { margin: 0 0 12px; padding-left: 20px; }
-.plan-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; margin-bottom: 8px; border-radius: 14px; border: 2px solid rgba(128,128,128,.3);
+.plan-perks { margin: 0 0 8px; font-size: .8rem; opacity: .8; }
+.plan-box .btn { display: flex; align-items: center; justify-content: center; text-align: center; padding: 11px 14px; }
+.plan-box details { margin-top: 8px; border: 1px solid rgba(128,128,128,.3); border-radius: 12px; padding: 8px 12px; }
+.plan-box summary { font-weight: 700; cursor: pointer; }
+.plan-box .modal-title { margin: 0 0 4px; }
+.plan-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; margin-bottom: 6px; border-radius: 14px; border: 2px solid rgba(128,128,128,.3);
   background: none; color: var(--text-primary); font: inherit; text-align: left; }
 .plan-row.on { border-color: var(--primary, #0d9488); background: rgba(13, 148, 136, .12); }
 .plan-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor; flex-shrink: 0; }

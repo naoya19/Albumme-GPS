@@ -382,28 +382,34 @@ function limitHit(e) {
   return true;
 }
 
+let paywallReason = '';
 function openPaywall(reason) {
+  paywallReason = reason || '';
   const row = (p) => `<button class="plan-row${p.id === premium.plan ? ' on' : ''}" data-id="${p.id}"><span class="plan-dot"></span>
     <span class="plan-name">${p.name}<small>${p.note}</small></span><span class="plan-price">${baht(p.price)}</span></button>`;
   const status = isPremium()
     ? `<p class="plan-status">Premium ใช้งานได้${premium.until >= FOREVER ? 'ตลอดชีพ' : 'ถึง ' + new Date(premium.until).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}</p>` : '';
-  openModal(`<div class="modal-handle"></div>
+  // Everything fits one screen: plans + pay button up front, the rest in collapsed dropdowns.
+  openModal(`<div class="plan-box"><div class="modal-handle"></div>
     <h3 class="modal-title">⭐ Albumme GPS Premium</h3>
     ${reason ? `<p class="plan-reason">${reason}</p>` : ''}${status}
-    <ul class="plan-perks"><li>อัลบั้มหลักและอัลบั้มย่อยไม่จำกัด</li><li>แชร์ ย้ายรูปข้ามอัลบั้ม และกู้คืนข้อมูลสำรอง</li><li>รูปในอัลบั้มไม่จำกัด</li></ul>
+    <p class="plan-perks">อัลบั้มหลัก/ย่อยและรูปไม่จำกัด · แชร์ · ย้ายรูปข้ามอัลบั้ม · กู้คืนข้อมูลสำรอง</p>
     <div id="plan-list">${PLANS.map(row).join('')}</div>
-    <button class="btn btn-primary" id="pay-btn" style="width:100%; margin-top:12px;">จ่ายด้วย QR พร้อมเพย์</button>
-    <div id="pay-box"></div><div id="my-code"></div>
-    <p class="plan-help">ได้รับรหัสแล้ว? ใส่รหัสเพื่อเปิดใช้งาน</p>
-    <textarea id="code-input" rows="2" placeholder="วางรหัสเปิดใช้งานที่นี่" style="width:100%"></textarea>
-    <button class="btn" id="activate-btn" style="width:100%; margin-top:8px;">เปิดใช้งาน</button>
-    ${SLIP_SERVER ? '<button class="btn" id="restore-btn" style="width:100%; margin-top:8px;">กู้คืนการซื้อ (เคยซื้อแล้ว)</button><button class="btn" id="transfer-btn" style="width:100%; margin-top:8px;">ย้ายสิทธิ์จากเครื่องเก่า (วางรหัสเดิมในช่องด้านบน)</button>' : ''}`);
+    <button class="btn btn-primary" id="pay-btn" style="width:100%; margin-top:8px;">จ่ายด้วย QR พร้อมเพย์</button>
+    <details id="my-code" hidden><summary>แสดงรหัสเปิดใช้งานของฉัน</summary>
+      <p class="plan-help">เก็บไว้ใช้ตอนติดตั้งแอพใหม่</p><p class="pay-device" id="my-code-text"></p>
+      <button class="btn" id="copy-code" style="width:100%">คัดลอกรหัสเปิดใช้งาน</button></details>
+    <details id="more-box"><summary>มีรหัสแล้ว / กู้คืนการซื้อ / ย้ายเครื่อง</summary>
+      <textarea id="code-input" rows="2" placeholder="วางรหัสเปิดใช้งานที่นี่ (รหัสเดิมจากเครื่องเก่าก็วางที่นี่)" style="width:100%; margin-top:8px"></textarea>
+      <button class="btn" id="activate-btn" style="width:100%; margin-top:8px;">เปิดใช้งาน</button>
+      ${SLIP_SERVER ? '<button class="btn" id="restore-btn" style="width:100%; margin-top:8px;">กู้คืนการซื้อ (เคยซื้อแล้ว)</button><button class="btn" id="transfer-btn" style="width:100%; margin-top:8px;">ย้ายสิทธิ์จากเครื่องเก่า</button>' : ''}
+    </details></div>`);
   if (isPremium() && tauri) tauri.core.invoke('saved_license').then(code => {
     const box = document.getElementById('my-code');
     if (!code || !box) return;
-    box.innerHTML = '<p class="plan-help">รหัสเปิดใช้งานของคุณ เก็บไว้ใช้ตอนติดตั้งแอพใหม่</p><p class="pay-device" style="word-break:break-all"></p><button class="btn" style="width:100%">คัดลอกรหัสเปิดใช้งาน</button>';
-    box.querySelector('p.pay-device').textContent = code;
-    box.querySelector('button').onclick = async () => {
+    box.hidden = false;
+    document.getElementById('my-code-text').textContent = code;
+    document.getElementById('copy-code').onclick = async () => {
       try { await navigator.clipboard.writeText(code); showToast('คัดลอกรหัสเปิดใช้งานแล้ว'); }
       catch (_) { showToast('กดค้างที่รหัสเพื่อคัดลอก'); }
     };
@@ -411,7 +417,6 @@ function openPaywall(reason) {
   document.querySelectorAll('#plan-list .plan-row').forEach(b => b.onclick = () => {
     premium.plan = b.dataset.id;
     document.querySelectorAll('#plan-list .plan-row').forEach(x => x.classList.toggle('on', x === b));
-    document.getElementById('pay-box').innerHTML = '';
   });
   document.getElementById('pay-btn').onclick = showPayQr;
   document.getElementById('activate-btn').onclick = activateCode;
@@ -421,17 +426,22 @@ function openPaywall(reason) {
   if (tb) tb.onclick = transferPurchase;
 }
 
+// The payment page replaces the plan sheet; "กลับ" returns to it.
 async function showPayQr() {
   if (!tauri) return showToast('ใช้ได้เฉพาะในแอพบนมือถือ');
   try {
     const [svg, amount] = await tauri.core.invoke('payment_qr', { plan: premium.plan });
-    document.getElementById('pay-box').innerHTML = `<div class="pay-qr">${svg}</div>
+    openModal(`<div class="plan-box"><div class="modal-handle"></div>
+      <button class="btn" id="pay-back" style="margin-bottom:4px">‹ กลับไปเลือกแผน</button>
+      <div class="pay-qr">${svg}</div>
       <p class="pay-amount">สแกนจ่าย ${baht(amount)} ด้วยแอพธนาคารใดก็ได้</p>
-      ${SLIP_SERVER ? `<label class="btn btn-primary" style="display:block; text-align:center; margin-top:8px;">จ่ายแล้ว แนบสลิปเพื่อเปิดใช้งานอัตโนมัติ
+      ${SLIP_SERVER ? `<label class="btn btn-primary" style="width:100%; margin-top:8px;">จ่ายแล้ว แนบสลิปเพื่อเปิดใช้งานอัตโนมัติ
         <input type="file" accept="image/*" id="slip-input" hidden></label>` : ''}
       <p class="plan-help">หรือส่งสลิปพร้อม <b>รหัสเครื่อง</b> ให้ผู้ขาย เพื่อรับรหัสเปิดใช้งาน</p>
       <p class="pay-device" id="pay-device">${premium.device}</p>
-      <button class="btn" id="copy-device" style="width:100%">คัดลอกรหัสเครื่อง</button>`;
+      <button class="btn" id="copy-device" style="width:100%">คัดลอกรหัสเครื่อง</button>
+      <textarea id="code-input" hidden></textarea></div>`);
+    document.getElementById('pay-back').onclick = () => openPaywall(paywallReason);
     const slip = document.getElementById('slip-input');
     if (slip) slip.onchange = () => sendSlip(slip.files[0]);
     document.getElementById('copy-device').onclick = async () => {
