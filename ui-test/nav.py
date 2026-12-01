@@ -62,7 +62,9 @@ with sync_playwright() as p:
     back(); ok("back leaves full screen first", scr() == "screen-viewer" and not pg.evaluate("document.getElementById('screen-viewer').classList.contains('viewer-full')"))
     back(); ok("back viewer -> album", scr() == "screen-album")
     back(); ok("back album -> home", scr() == "screen-home")
-    pg.evaluate("navigateTo('screen-trash')"); back(); ok("back trash -> home", scr() == "screen-home")
+    pg.evaluate("navigateTo('screen-settings'); navigateTo('screen-trash')"); back(); ok("back trash -> settings", scr() == "screen-settings")
+    back(); ok("back settings -> home", scr() == "screen-home")
+    ok("viewer has no slide arrows", pg.evaluate("document.querySelectorAll('.viewer-nav-arrow').length") == 0)
 
     # in-app gallery picker (grid) with mocked Kotlin side
     pg.evaluate("""window.__imp = null; window.__lists = 0;
@@ -121,11 +123,22 @@ with sync_playwright() as p:
     # update banner: a newer GitHub release shows it, the same build does not
     pg.evaluate("window.AndroidNative.appBuild = () => '130'; window.AndroidNative.openExternalUrl = (u) => { window.__opened = u }")
     for tag, shown in (("build-131", True), ("build-130", False)):
-        pg.evaluate("document.getElementById('update-banner').style.display = 'none'")
         pg.evaluate("window.fetch = async () => ({ json: async () => ({ tag_name: '%s', assets: [{ name: 'a.apk', browser_download_url: 'https://x/a.apk' }] }) }); checkForUpdate()" % tag)
         pg.wait_for_timeout(100)
-        ok("update banner for " + tag, (pg.evaluate("document.getElementById('update-banner').style.display") == "flex") == shown)
-    pg.evaluate("document.getElementById('update-banner').click()"); ok("banner opens the apk link", pg.evaluate("window.__opened") == "https://x/a.apk")
+        ok("settings red dot for " + tag, pg.evaluate("!document.getElementById('settings-dot').hidden && getComputedStyle(document.getElementById('settings-dot')).display !== 'none'") == shown)
+    pg.evaluate("window.fetch = async () => ({ json: async () => ({ tag_name: 'build-131', assets: [{ name: 'a.apk', browser_download_url: 'https://x/a.apk' }] }) }); checkForUpdate()")
+    pg.wait_for_timeout(100)
+    pg.evaluate("openAbout()"); ok("about shows build number", "build 130" in modal())
+    pg.evaluate("document.getElementById('about-update').click()"); ok("about opens the apk link", pg.evaluate("window.__opened") == "https://x/a.apk")
+    back()
+    # home multi-select delete + long-press photo
+    pg.evaluate("state.albums.push({id:'h1',parentId:null,name:'h1'},{id:'h2',parentId:null,name:'h2'}); toggleHomeSelect(); toggleHomeAlbum('h1'); toggleHomeAlbum('h2')")
+    ok("home select counts 2", pg.evaluate("state.homeSelected.size") == 2)
+    pg.evaluate("deleteSelectedAlbumsNow()"); pg.wait_for_timeout(100)
+    ok("selected albums deleted, mode off", pg.evaluate("!state.albums.some(a => a.id==='h1'||a.id==='h2') && !state.homeSelectMode"))
+    pg.evaluate("state.albums.push({id:'lp',parentId:null,name:'lp'}); state.currentAlbumId='lp'; state.photos.push({id:'lpp',albumId:'lp',inTrash:false}); longPressPhoto('lpp')")
+    ok("long-press selects photo", pg.evaluate("state.multiSelectMode && state.selectedPhotoIds.has('lpp')"))
+    pg.evaluate("state.multiSelectMode=false; state.selectedPhotoIds.clear(); state.albums=state.albums.filter(a=>a.id!=='lp'); state.photos=state.photos.filter(p=>p.id!=='lpp')")
     pg.evaluate("state.currentAlbumId = '%s'; for (let i = 0; i < 30; i++) state.photos.push({id:'f'+i, albumId:state.currentAlbumId, inTrash:false})" % top)
     pg.evaluate("triggerTakePhoto()"); ok("31st photo -> paywall", "30 รูป" in modal()); back()
     pg.evaluate("setUntil(Date.now() + 1e7)"); pg.evaluate("openCreateAlbumModal(null)")

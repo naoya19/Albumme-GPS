@@ -483,6 +483,8 @@ function applyTheme(t) {
   document.body.dataset.theme = t;
   const i = document.getElementById('theme-ico');
   if (i) i.textContent = t === 'dark' ? '☀️' : '🌙';
+  const n = document.getElementById('theme-name');
+  if (n) n.textContent = t === 'dark' ? 'ธีมมืด (แตะเพื่อสลับเป็นสว่าง)' : 'ธีมสว่าง (แตะเพื่อสลับเป็นมืด)';
 }
 function toggleTheme() {
   const t = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -697,6 +699,8 @@ const state = {
   currentScreen: 'screen-home',
   currentAlbumId: null,
   multiSelectMode: false,
+  homeSelectMode: false,
+  homeSelected: new Set(),
   selectedPhotoIds: new Set(),
   selectedTrashIds: new Set(),
   viewerPhotoIds: [],
@@ -808,6 +812,8 @@ function handleBack() {
   if (s === 'screen-album' && state.multiSelectMode) return toggleMultiSelect();
   if (s === 'screen-album') return goBackFromAlbum();
   if (s === 'screen-map') return navigateTo('screen-album');
+  if (s === 'screen-trash' || s === 'screen-backup') return navigateTo('screen-settings');
+  if (s === 'screen-home' && state.homeSelectMode) return toggleHomeSelect();
   if (s !== 'screen-home') return navigateTo('screen-home');
   if (exitArmed) {
     if (window.AndroidNative && window.AndroidNative.exitApp) window.AndroidNative.exitApp();
@@ -843,6 +849,11 @@ function renderHome() {
 
   const listEl = document.getElementById('album-list-container');
   const emptyEl = document.getElementById('home-empty-state');
+  const sel = state.homeSelectMode;
+  document.getElementById('btn-home-select').textContent = sel ? 'ยกเลิก' : 'เลือก';
+  document.getElementById('home-create-dock').style.display = sel ? 'none' : '';
+  document.getElementById('home-select-dock').style.display = sel ? 'flex' : 'none';
+  document.getElementById('btn-delete-albums').textContent = `ลบ (${state.homeSelected.size})`;
 
   if (topAlbums.length === 0) {
     listEl.innerHTML = '';
@@ -864,7 +875,8 @@ function renderHome() {
     const subText = subAlbums.length > 0 ? ` • ${subAlbums.length} อัลบั้มย่อย` : '';
 
     return `
-      <div class="album-card" onclick="openAlbum('${alb.id}')" oncontextmenu="event.preventDefault(); openAlbumContextMenu('${alb.id}')">
+      <div class="album-card ${sel && state.homeSelected.has(alb.id) ? 'selected' : ''}" onclick="${sel ? `toggleHomeAlbum('${alb.id}')` : `openAlbum('${alb.id}')`}" oncontextmenu="event.preventDefault(); ${sel ? '' : `openAlbumContextMenu('${alb.id}')`}">
+        ${sel ? `<div class="album-select-check">${state.homeSelected.has(alb.id) ? '✓' : ''}</div>` : ''}
         <div class="album-cover">${coverHtml}</div>
         <div class="album-info">
           <h3 class="album-name">${escapeHtml(alb.name)}</h3>
@@ -872,9 +884,9 @@ function renderHome() {
             <span>${albumPhotos.length} รูป${subText}</span>
           </div>
         </div>
-        <button class="album-more-btn" onclick="event.stopPropagation(); openAlbumContextMenu('${alb.id}')" aria-label="จัดการอัลบั้ม">
+        ${sel ? '' : `<button class="album-more-btn" onclick="event.stopPropagation(); openAlbumContextMenu('${alb.id}')" aria-label="จัดการอัลบั้ม">
           ⋮
-        </button>
+        </button>`}
       </div>
     `;
   }).join('');
@@ -983,12 +995,19 @@ function renderPhotoTile(photo, contextList) {
     : `openViewer('${photo.id}', ${JSON.stringify(contextList.map(x => x.id)).replace(/"/g, '&quot;')})`;
 
   return `
-    <div class="photo-tile ${isSelected ? 'selected' : ''}" onclick="${clickAction}">
+    <div class="photo-tile ${isSelected ? 'selected' : ''}" onclick="${clickAction}" oncontextmenu="event.preventDefault(); longPressPhoto('${photo.id}')">
       ${checkOverlay}
       <img src="${photo.src}" alt="" loading="lazy" />
       ${gpsBadge}
     </div>
   `;
+}
+
+// Long-press a photo: start selecting with it ticked (then ลบ / ย้าย / แชร์ as usual).
+function longPressPhoto(photoId) {
+  if (!state.multiSelectMode) { state.multiSelectMode = true; state.selectedPhotoIds.clear(); }
+  state.selectedPhotoIds.add(photoId);
+  renderAlbumDetail();
 }
 
 function toggleMultiSelect() {
@@ -1686,6 +1705,44 @@ function executeRenameAlbum(albumId) {
   showToast('เปลี่ยนชื่ออัลบั้มแล้ว');
 }
 
+function toggleHomeSelect() {
+  state.homeSelectMode = !state.homeSelectMode;
+  state.homeSelected.clear();
+  renderHome();
+}
+
+function toggleHomeAlbum(id) {
+  if (state.homeSelected.has(id)) state.homeSelected.delete(id); else state.homeSelected.add(id);
+  renderHome();
+}
+
+function selectAllHomeAlbums() {
+  const all = state.albums.filter(a => a.parentId === null).map(a => a.id);
+  if (state.homeSelected.size === all.length) state.homeSelected.clear(); else all.forEach(id => state.homeSelected.add(id));
+  renderHome();
+}
+
+function confirmDeleteSelectedAlbums() {
+  const n = state.homeSelected.size;
+  if (!n) return showToast('กรุณาเลือกอัลบั้มก่อน');
+  confirmModal(`ลบ ${n} อัลบั้ม?`, 'อัลบั้มย่อยและรูปภาพทั้งหมดภายในอัลบั้มที่เลือกจะถูกลบถาวร', 'ยืนยันการลบ', 'deleteSelectedAlbumsNow()');
+}
+
+async function deleteSelectedAlbumsNow() {
+  const ids = [...state.homeSelected];
+  for (const id of ids) {
+    const gone = [id, ...state.albums.filter(a => a.parentId === id).map(a => a.id)];
+    state.albums = state.albums.filter(a => !gone.includes(a.id));
+    state.photos = state.photos.filter(p => !gone.includes(p.albumId));
+    await native('delete_album', { id });
+  }
+  state.homeSelected.clear();
+  state.homeSelectMode = false;
+  closeModal();
+  renderHome();
+  showToast(`ลบ ${ids.length} อัลบั้มเรียบร้อยแล้ว`);
+}
+
 function confirmDeleteAlbum(albumId) {
   const alb = state.albums.find(a => a.id === albumId);
   openModal(`
@@ -1787,19 +1844,46 @@ function escapeHtml(str) {
 
 // Not on Google Play: CI publishes every build as a GitHub Release; offer it when it is newer than this install.
 const RELEASES_API = 'https://api.github.com/repos/naoya19/Albumme-GPS/releases/latest';
+const appBuild = () => parseInt(window.AndroidNative && window.AndroidNative.appBuild && window.AndroidNative.appBuild()) || 0;
+let appUpdate = null; // { build, url } when a newer release exists
+
+function showUpdateDots() {
+  for (const id of ['settings-dot', 'about-dot']) document.getElementById(id).hidden = !appUpdate;
+  document.getElementById('about-sub').textContent = appUpdate ? `มีเวอร์ชันใหม่ (build ${appUpdate.build})` : 'เวอร์ชันของแอพและการอัปเดต';
+}
+
+// Returns 'new' | 'latest' | 'error'. Quiet at startup; About shows the result.
 async function checkForUpdate() {
-  const mine = parseInt(window.AndroidNative && window.AndroidNative.appBuild && window.AndroidNative.appBuild());
-  if (!mine) return;
+  const mine = appBuild();
+  if (!mine) return 'error';
   try {
     const rel = await (await fetch(RELEASES_API, { signal: AbortSignal.timeout(6000) })).json();
     const build = parseInt(String(rel.tag_name).replace('build-', ''));
     const apk = (rel.assets || []).find((a) => a.name.endsWith('.apk'));
-    if (!(build > mine) || !apk) return;
-    const b = document.getElementById('update-banner');
-    b.textContent = `มีเวอร์ชันใหม่ (build ${build}) กดเพื่อดาวน์โหลดและติดตั้ง`;
-    b.style.display = 'flex';
-    b.onclick = () => window.AndroidNative.openExternalUrl(apk.browser_download_url);
-  } catch (_) {}
+    if (!(build > mine) || !apk) { appUpdate = null; showUpdateDots(); return 'latest'; }
+    appUpdate = { build, url: apk.browser_download_url };
+    showUpdateDots();
+    return 'new';
+  } catch (_) { return 'error'; }
+}
+
+function openAbout() {
+  const b = appBuild();
+  openModal(`<div class="modal-handle"></div>
+    <h3 class="modal-title">Albumme GPS</h3>
+    <p style="margin:4px 0 12px; color:var(--text-secondary);">${b ? `build ${b}` : 'build ไม่ทราบ (เปิดนอกแอพ)'}</p>
+    ${appUpdate
+      ? `<button class="btn btn-primary" id="about-update" style="width:100%">มีเวอร์ชันใหม่ (build ${appUpdate.build}) กดเพื่อดาวน์โหลดและติดตั้ง</button>`
+      : `<p style="margin:0 0 10px;">เป็นรุ่นล่าสุดแล้ว</p><button class="btn btn-secondary" id="about-check" style="width:100%">ตรวจสอบอัปเดต</button>`}`);
+  const up = document.getElementById('about-update');
+  if (up) up.onclick = () => window.AndroidNative.openExternalUrl(appUpdate.url);
+  const ck = document.getElementById('about-check');
+  if (ck) ck.onclick = async () => {
+    ck.textContent = 'กำลังตรวจสอบ...';
+    const r = await checkForUpdate();
+    if (r === 'error') showToast('ตรวจสอบอัปเดตไม่ได้ (ไม่มีอินเทอร์เน็ตหรือเชื่อมต่อ GitHub ไม่ได้)');
+    openAbout();
+  };
 }
 
 // Initialize App
@@ -1807,7 +1891,6 @@ document.addEventListener('DOMContentLoaded', () => {
   initTheme();
   initViewerSwipe();
   initPicker();
-  if (window.AndroidNative && window.AndroidNative.appBuild) document.getElementById('app-build').textContent = 'build ' + window.AndroidNative.appBuild();
   hydrateStaticIcons();
   if (tauri) { state.albums = []; state.photos = []; }
   renderHome();
