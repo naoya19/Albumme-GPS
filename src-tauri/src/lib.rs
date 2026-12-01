@@ -262,10 +262,24 @@ fn backup_manifest(app: State<App>) -> Result<(String, usize), String> {
     Ok((path.to_string_lossy().to_string(), photos.len()))
 }
 
+/// The image of a backup record: `<id>.<ext>` first, then any file named `<id>.*`, then the file name the record had.
+fn find_image(dir: &Path, id: &str, ext: &str, old_path: &str) -> Option<PathBuf> {
+    let direct = dir.join(format!("{id}.{ext}"));
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let by_stem = fs::read_dir(dir).ok()?.flatten().map(|e| e.path())
+        .find(|p| p.is_file() && p.file_stem().and_then(|s| s.to_str()) == Some(id));
+    by_stem.or_else(|| {
+        let p = dir.join(Path::new(old_path).file_name()?);
+        p.is_file().then_some(p)
+    })
+}
+
 /// Restores from a backup folder (`data.json` + `<id>.<ext>` images, as written by Albummy or this app).
-/// Only adds what is missing, never overwrites. Premium only. Returns (snapshot, report, photos without a file).
+/// Only adds what is missing, never overwrites. Premium only. Returns (snapshot, report, photos without a file, photos in the backup, files found in the folder).
 #[tauri::command]
-fn restore_backup(app: State<App>, dir: String) -> Result<(Snapshot, albumme_core::MergeReport, usize), String> {
+fn restore_backup(app: State<App>, dir: String) -> Result<(Snapshot, albumme_core::MergeReport, usize, usize, usize), String> {
     if !is_premium(&app) {
         return Err(Error::LimitRestore.to_string());
     }
@@ -277,17 +291,18 @@ fn restore_backup(app: State<App>, dir: String) -> Result<(Snapshot, albumme_cor
     let photos_dir = app.dir.join("photos");
     fs::create_dir_all(&photos_dir).map_err(|e| e.to_string())?;
     let (mut photos, mut no_file) = (vec![], 0);
+    let in_backup = backup.photos.len();
+    let files_found = fs::read_dir(&dir).map(|d| d.flatten().filter(|e| e.path().is_file()).count().saturating_sub(1)).unwrap_or(0);
     for bp in backup.photos {
         if have.contains(&bp.photo.id) {
             photos.push(bp.photo); // merge counts it as already there
             continue;
         }
         let ext = bp.backup_ext.as_deref().unwrap_or("jpg");
-        let src = dir.join(format!("{}.{ext}", bp.photo.id));
-        if !bp.has_file || !src.is_file() {
+        let Some(src) = find_image(&dir, &bp.photo.id, ext, &bp.photo.path) else {
             no_file += 1;
             continue;
-        }
+        };
         let dest = photos_dir.join(format!("restored-{}.{ext}", bp.photo.id));
         fs::copy(&src, &dest).map_err(|e| e.to_string())?;
         let mut p = bp.photo;
@@ -296,7 +311,7 @@ fn restore_backup(app: State<App>, dir: String) -> Result<(Snapshot, albumme_cor
     }
     let (report, snap) = edit(&app, |d| Ok(d.merge(backup.albums, photos)))?;
     let _ = fs::remove_dir_all(&dir);
-    Ok((snap, report, no_file))
+    Ok((snap, report, no_file, in_backup, files_found))
 }
 
 /// Opens the database in `dir` and removes photos that sat in the trash too long.
@@ -495,6 +510,7 @@ mod tests {
         let r = call(&w, "restore_backup", json!({"dir": old.to_string_lossy()})).unwrap();
         assert_eq!(r[1]["photosAdded"], json!(1));
         assert_eq!(r[2], json!(1), "the photo without a file is skipped");
+        assert_eq!((r[3].clone(), r[4].clone()), (json!(2), json!(1)), "2 records in the backup, 1 image file in the folder");
         let photo = &r[0]["photos"][0];
         assert_eq!(photo["comment"], json!("hi"));
         assert!(std::path::Path::new(photo["path"].as_str().unwrap()).is_file(), "image copied into the app");

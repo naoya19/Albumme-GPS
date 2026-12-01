@@ -1546,9 +1546,9 @@ async function handleBackupResult(r) {
   if (r.kind === 'restoreReady') {
     showBackupProgress('กำลังกู้คืน', 0, 1);
     try {
-      const [snap, rep, noFile] = await tauri.core.invoke('restore_backup', { dir: r.dir });
+      const [snap, rep, noFile, inBackup, filesFound] = await tauri.core.invoke('restore_backup', { dir: r.dir });
       applySnapshot(snap);
-      showBackupSummary(`กู้คืนสำเร็จ: เพิ่มอัลบั้ม ${rep.albumsAdded} รูปใหม่ ${rep.photosAdded} (มีอยู่แล้ว ${rep.alreadyHad}` + (noFile ? `, ไม่มีไฟล์รูป ${noFile}` : '') + ')');
+      showBackupSummary(`กู้คืนสำเร็จ: เพิ่มอัลบั้ม ${rep.albumsAdded} รูปใหม่ ${rep.photosAdded} (มีอยู่แล้ว ${rep.alreadyHad}` + (noFile ? `, ไม่มีไฟล์รูป ${noFile}` : '') + `) • ในไฟล์สำรองมี ${inBackup} รูป พบไฟล์รูป ${filesFound} ไฟล์`);
     } catch (e) {
       if (limitHit(e)) return showBackupSummary('การกู้คืนใช้ได้เฉพาะ Premium', false);
       showBackupSummary(String(e).includes('BAD_BACKUP') ? 'ไฟล์สำรองนี้ไม่ใช่รูปแบบที่รองรับ' : String(e), false);

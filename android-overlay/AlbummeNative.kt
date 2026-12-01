@@ -404,6 +404,12 @@ class AlbummeNative(private val act: ComponentActivity) {
         return out
     }
 
+    /** Files directly in the folder first, then those in sub-folders (depth-limited). */
+    private fun filesUnder(tree: Uri, id: String, depth: Int): List<Doc> {
+        val all = children(tree, id)
+        return all.filter { !it.isDir } + if (depth > 0) all.filter { it.isDir }.flatMap { filesUnder(tree, it.id, depth - 1) } else emptyList()
+    }
+
     private fun progress(kind: String, done: Int, total: Int) = js("window.onBackupProgress && window.onBackupProgress('$kind',$done,$total)")
 
     private fun onTree(uri: Uri?) {
@@ -455,7 +461,7 @@ class AlbummeNative(private val act: ComponentActivity) {
         }
         pendingDir().listFiles()?.filter { it.name.startsWith("restore-") }?.forEach { it.deleteRecursively() }
         val tmp = File(pendingDir(), "restore-${System.currentTimeMillis()}").apply { mkdirs() }
-        val list = files.filter { !it.isDir }
+        val list = filesUnder(tree, folder, 2).distinctBy { it.name } // images may sit in a sub-folder
         for ((i, d) in list.withIndex()) {
             if (!copyFrom(act.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, d.id)), File(tmp, File(d.name.replace('\\', '/')).name)))
                 throw Exception("อ่านไฟล์ ${d.name} ไม่ได้")
