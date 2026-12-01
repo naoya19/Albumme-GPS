@@ -16,6 +16,8 @@ pub enum Error {
     LimitSubalbums,
     #[error("LIMIT_LOCKED")]
     LimitLocked,
+    #[error("LIMIT_RESTORE")]
+    LimitRestore,
     #[error("รหัสไม่ถูกต้อง หรือไม่ใช่ของเครื่องนี้")]
     BadLicense,
     #[error("รหัสนี้หมดอายุแล้ว")]

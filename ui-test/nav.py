@@ -116,8 +116,16 @@ with sync_playwright() as p:
     pg.evaluate("openCreateAlbumModal('%s')" % top); ok("sub-album in locked album -> paywall", "นอก 3 อัลบั้มฟรี" in modal()); back()
     pg.evaluate("state.photos.push({id:'lk', albumId:'%s', inTrash:false, path:'p'}); AndroidBridge.shareGeneral(['lk'])" % top)
     ok("share locked photo -> paywall", "นอก 3 อัลบั้มฟรี" in modal()); back()
-    pg.evaluate("startRestoreSimulation()"); ok("restore -> paywall on free plan", "กู้คืน" in modal()); back()
+    pg.evaluate("startRestore()"); ok("restore -> paywall on free plan", "กู้คืน" in modal()); back()
     pg.evaluate("state.locked = new Set(); state.photos = state.photos.filter(p => p.id !== 'lk')")
+    # update banner: a newer GitHub release shows it, the same build does not
+    pg.evaluate("window.AndroidNative.appBuild = () => '130'; window.AndroidNative.openExternalUrl = (u) => { window.__opened = u }")
+    for tag, shown in (("build-131", True), ("build-130", False)):
+        pg.evaluate("document.getElementById('update-banner').style.display = 'none'")
+        pg.evaluate("window.fetch = async () => ({ json: async () => ({ tag_name: '%s', assets: [{ name: 'a.apk', browser_download_url: 'https://x/a.apk' }] }) }); checkForUpdate()" % tag)
+        pg.wait_for_timeout(100)
+        ok("update banner for " + tag, (pg.evaluate("document.getElementById('update-banner').style.display") == "flex") == shown)
+    pg.evaluate("document.getElementById('update-banner').click()"); ok("banner opens the apk link", pg.evaluate("window.__opened") == "https://x/a.apk")
     pg.evaluate("state.currentAlbumId = '%s'; for (let i = 0; i < 30; i++) state.photos.push({id:'f'+i, albumId:state.currentAlbumId, inTrash:false})" % top)
     pg.evaluate("triggerTakePhoto()"); ok("31st photo -> paywall", "30 รูป" in modal()); back()
     pg.evaluate("setUntil(Date.now() + 1e7)"); pg.evaluate("openCreateAlbumModal(null)")

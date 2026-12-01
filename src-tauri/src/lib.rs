@@ -241,6 +241,64 @@ fn move_photos(app: State<App>, ids: Vec<String>, target: String) -> Result<Snap
     }).map(|(_, s)| s)
 }
 
+/// Writes the backup manifest (old Albummy format, `data.json` content) next to the app data and
+/// returns its path and photo count; the Android side then copies the images and the manifest to the
+/// folder the customer picks.
+#[tauri::command]
+fn backup_manifest(app: State<App>) -> Result<(String, usize), String> {
+    let store = app.store.lock().map_err(|e| e.to_string())?;
+    let photos: Vec<serde_json::Value> = store.data.photos.iter().map(|p| {
+        let mut v = serde_json::to_value(p).unwrap_or_default();
+        let ext = Path::new(&p.path).extension().and_then(|e| e.to_str()).unwrap_or("jpg").to_lowercase();
+        v["backupExt"] = ext.into();
+        v["hasFile"] = Path::new(&p.path).is_file().into();
+        v
+    }).collect();
+    let out = serde_json::json!({
+        "format": "albummy-backup-v1", "exportedAt": now(), "albums": store.data.albums, "photos": photos,
+    });
+    let path = app.dir.join("backup-manifest.json");
+    fs::write(&path, serde_json::to_vec(&out).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok((path.to_string_lossy().to_string(), photos.len()))
+}
+
+/// Restores from a backup folder (`data.json` + `<id>.<ext>` images, as written by Albummy or this app).
+/// Only adds what is missing, never overwrites. Premium only. Returns (snapshot, report, photos without a file).
+#[tauri::command]
+fn restore_backup(app: State<App>, dir: String) -> Result<(Snapshot, albumme_core::MergeReport, usize), String> {
+    if !is_premium(&app) {
+        return Err(Error::LimitRestore.to_string());
+    }
+    let dir = PathBuf::from(dir);
+    let backup = albumme_core::parse_backup(&fs::read_to_string(dir.join("data.json")).map_err(|_| Error::BadBackup.to_string())?)
+        .map_err(|e| e.to_string())?;
+    let have: std::collections::HashSet<String> =
+        app.store.lock().map_err(|e| e.to_string())?.data.photos.iter().map(|p| p.id.clone()).collect();
+    let photos_dir = app.dir.join("photos");
+    fs::create_dir_all(&photos_dir).map_err(|e| e.to_string())?;
+    let (mut photos, mut no_file) = (vec![], 0);
+    for bp in backup.photos {
+        if have.contains(&bp.photo.id) {
+            photos.push(bp.photo); // merge counts it as already there
+            continue;
+        }
+        let ext = bp.backup_ext.as_deref().unwrap_or("jpg");
+        let src = dir.join(format!("{}.{ext}", bp.photo.id));
+        if !bp.has_file || !src.is_file() {
+            no_file += 1;
+            continue;
+        }
+        let dest = photos_dir.join(format!("restored-{}.{ext}", bp.photo.id));
+        fs::copy(&src, &dest).map_err(|e| e.to_string())?;
+        let mut p = bp.photo;
+        p.path = dest.to_string_lossy().to_string();
+        photos.push(p);
+    }
+    let (report, snap) = edit(&app, |d| Ok(d.merge(backup.albums, photos)))?;
+    let _ = fs::remove_dir_all(&dir);
+    Ok((snap, report, no_file))
+}
+
 /// Opens the database in `dir` and removes photos that sat in the trash too long.
 fn open_app(dir: PathBuf) -> Result<App, Error> {
     open_app_with(dir, TRUSTED_KEYS.to_vec())
@@ -262,7 +320,7 @@ fn open_app_with(dir: PathBuf, keys: Vec<[u8; 32]>) -> Result<App, Error> {
 fn with_commands<R: tauri::Runtime>(b: tauri::Builder<R>) -> tauri::Builder<R> {
     b.invoke_handler(tauri::generate_handler![
         load, license_status, saved_license, sync_clock, clear_license, activate, payment_qr, create_album, rename_album, delete_album, add_photo, import_photo, set_comment,
-        trash, restore, delete_forever, empty_trash, move_photos
+        trash, restore, delete_forever, empty_trash, move_photos, backup_manifest, restore_backup
     ])
 }
 
@@ -411,5 +469,41 @@ mod tests {
         assert_eq!(qr[1], json!(33));
         assert!(qr[0].as_str().unwrap().contains("<svg"));
         assert!(call(&w, "payment_qr", json!({"plan": "x"})).is_err());
+    }
+
+    #[test]
+    fn backup_roundtrip_and_old_albummy_restore_is_premium_only() {
+        let seed = [9u8; 32];
+        let tmp = tempfile::tempdir().unwrap();
+        let app = with_commands(mock_builder())
+            .manage(open_app_with(tmp.path().join("data"), vec![albumme_core::public_key(&seed)]).unwrap())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+
+        // a folder as the old Albummy app wrote it: data.json + <id>.<ext>
+        let old = tmp.path().join("Albummy_Backup_old");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("photo_1.jpg"), b"jpegbytes").unwrap();
+        fs::write(old.join("data.json"), r#"{"format":"albummy-backup-v1","albums":[{"id":"album_1","name":"Old","parentId":null,"createdAt":"2026-10-01T00:00:00.000Z"}],
+          "photos":[{"id":"photo_1","albumId":"album_1","uri":"file:///old.jpg","createdAt":"2026-10-02T00:00:00.000Z","latitude":13.8,"longitude":100.3,"comment":"hi","backupExt":"jpg","hasFile":true},
+                    {"id":"photo_2","albumId":"album_1","uri":"file:///gone.jpg","createdAt":"2026-10-03T00:00:00.000Z","backupExt":"jpg","hasFile":false}]}"#).unwrap();
+
+        assert_eq!(call(&w, "restore_backup", json!({"dir": old.to_string_lossy()})).unwrap_err(), json!("LIMIT_RESTORE"));
+        let code = albumme_core::issue(&seed, "premium_30d", "DEV1", now_ms()).unwrap();
+        call(&w, "activate", json!({"code": code, "device": "DEV1"})).unwrap();
+        let r = call(&w, "restore_backup", json!({"dir": old.to_string_lossy()})).unwrap();
+        assert_eq!(r[1]["photosAdded"], json!(1));
+        assert_eq!(r[2], json!(1), "the photo without a file is skipped");
+        let photo = &r[0]["photos"][0];
+        assert_eq!(photo["comment"], json!("hi"));
+        assert!(std::path::Path::new(photo["path"].as_str().unwrap()).is_file(), "image copied into the app");
+        assert!(!old.exists(), "temporary restore folder is removed");
+
+        // our own manifest is readable by the same parser (new -> new)
+        let m = call(&w, "backup_manifest", json!({})).unwrap();
+        assert_eq!(m[1], json!(1));
+        let parsed = albumme_core::parse_backup(&fs::read_to_string(m[0].as_str().unwrap()).unwrap()).unwrap();
+        assert!(parsed.photos[0].has_file && parsed.photos[0].backup_ext.as_deref() == Some("jpg"));
     }
 }

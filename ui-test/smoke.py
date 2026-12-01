@@ -14,7 +14,7 @@ def camel(s):
 commands = {}
 for m in re.finditer(r"#\[tauri::command\]\s*fn (\w+)\((?:app: State<App>)?(.*?)\) ->", src, re.S):
     commands[m.group(1)] = {camel(p.split(":")[0].strip()) for p in m.group(2).split(",") if ":" in p}
-assert len(commands) == 18, commands
+assert len(commands) == 20, commands
 
 init = """
 window.__calls = [];

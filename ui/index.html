@@ -93,6 +93,7 @@
           <p style="margin:0; font-size:0.88rem;">กดปุ่ม "สร้างอัลบั้มใหม่" ด้านล่างเพื่อเริ่มต้นจัดเก็บรูปพร้อมพิกัด GPS</p>
         </div>
       </main>
+      <button id="update-banner" class="btn btn-primary" style="display:none; margin:6px 16px;"></button>
       <p id="app-build" style="text-align:center; font-size:0.7rem; color:var(--text-secondary); margin:0; padding:2px 0 6px;"></p>
 
       <!-- Thumb-zone Bottom Bar -->
@@ -407,7 +408,7 @@
           <p style="margin:0 0 14px 0; font-size:0.86rem; color:var(--text-secondary);">
             ส่งออกรูปภาพ อัลบั้ม พิกัด GPS และคอมเมนต์ทั้งหมดไปยังโฟลเดอร์สำรองบนเครื่องหรือ SD Card
           </p>
-          <button class="btn btn-primary" style="width:100%;" onclick="startBackupSimulation()">สำรองข้อมูลตอนนี้</button>
+          <button class="btn btn-primary" style="width:100%;" onclick="startBackup()">สำรองข้อมูลตอนนี้</button>
         </div>
 
         <div class="action-card">
@@ -416,9 +417,9 @@
             <h3 style="margin:0; font-size:1.05rem;">กู้คืนจากโฟลเดอร์สำรอง</h3>
           </div>
           <p style="margin:0 0 14px 0; font-size:0.86rem; color:var(--text-secondary);">
-            ระบบจะ <strong>"เพิ่ม"</strong> เฉพาะรูปและอัลบั้มที่ยังไม่มีในเครื่อง <strong>ไม่ทับข้อมูลเดิมที่มีอยู่</strong>
+            ระบบจะ <strong>"เพิ่ม"</strong> เฉพาะรูปและอัลบั้มที่ยังไม่มีในเครื่อง <strong>ไม่ทับข้อมูลเดิมที่มีอยู่</strong><br>รองรับไฟล์สำรองจากแอพ Albummy เก่า (เลือกโฟลเดอร์ Albummy_Backup_...)
           </p>
-          <button class="btn btn-secondary" style="width:100%;" onclick="startRestoreSimulation()">กู้คืนจากโฟลเดอร์สำรอง</button>
+          <button class="btn btn-secondary" style="width:100%;" onclick="startRestore()">กู้คืนจากโฟลเดอร์สำรอง</button>
         </div>
 
         <div id="backup-progress-card" class="action-card" style="display:none;">

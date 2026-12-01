@@ -6,6 +6,8 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # to publish the release the app's update check reads
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -35,3 +37,11 @@ jobs:
           name: albumme-gps-debug-apk
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
+      - name: Publish GitHub Release (the app checks the latest one and offers the download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VC=$((${{ github.run_number }} + 100))
+          cp "$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)" "Albumme-GPS-build-$VC.apk"
+          gh release create "build-$VC" "Albumme-GPS-build-$VC.apk" --target "${{ github.sha }}" --latest \
+            --title "Albumme GPS build $VC" --notes "$(git log -1 --pretty=%s)"

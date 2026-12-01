@@ -517,7 +517,7 @@ window.drainNative = async () => {
   if (!(window.AndroidNative && window.AndroidNative.drain)) return;
   let list = [];
   try { list = JSON.parse(window.AndroidNative.drain()); } catch (_) {}
-  for (const r of list) await handleNativePhotos(r);
+  for (const r of list) await (r.kind && /^(backup|restore)/.test(r.kind) ? handleBackupResult(r) : handleNativePhotos(r));
 };
 
 // ---- In-app gallery picker (Kotlin sends the sorted index, thumbnails load for visible tiles, originals import with GPS) ----
@@ -1517,14 +1517,64 @@ function confirmEmptyTrash() {
 // ==========================================================================
 // SCREEN G: Backup & Restore Simulation
 // ==========================================================================
-function startBackupSimulation() {
-  if (tauri) return showToast('สำรองข้อมูลจะเพิ่มในขั้นถัดไป');
+function showBackupProgress(label, done, total) {
+  document.getElementById('backup-progress-card').style.display = 'block';
+  document.getElementById('backup-summary-text').textContent = '';
+  document.getElementById('backup-status-text').textContent = `${label} ${done}/${total}`;
+  document.getElementById('backup-count-text').textContent = `${total ? Math.round(done / total * 100) : 0}%`;
+  document.getElementById('backup-progress-fill').style.width = `${total ? done / total * 100 : 0}%`;
+}
+
+function showBackupSummary(text, ok = true) {
+  document.getElementById('backup-progress-card').style.display = 'block';
+  document.getElementById('backup-status-text').textContent = ok ? 'เสร็จสมบูรณ์' : 'ไม่สำเร็จ';
+  document.getElementById('backup-count-text').textContent = ok ? '100%' : '';
+  document.getElementById('backup-progress-fill').style.width = ok ? '100%' : '0%';
+  document.getElementById('backup-summary-text').textContent = text;
+}
+
+window.onBackupProgress = (kind, done, total) =>
+  showBackupProgress(kind === 'backup' ? 'กำลังสำรองรูป' : 'กำลังอ่านไฟล์สำรอง', done, total);
+
+// Results from Kotlin: backupDone | restoreDone (error/cancel) | restoreReady (files copied, Rust merges them).
+async function handleBackupResult(r) {
+  if (r.cancelled) return;
+  if (r.error) return showBackupSummary(r.error, false);
+  if (r.kind === 'backupDone') {
+    return showBackupSummary(`สำรอง ${r.saved} รูปเรียบร้อย ไปที่โฟลเดอร์ ${r.folder}` + (r.failed ? ` (สำรองไม่ได้ ${r.failed} รูป)` : ''), !r.failed || r.saved > 0);
+  }
+  if (r.kind === 'restoreReady') {
+    showBackupProgress('กำลังกู้คืน', 0, 1);
+    try {
+      const [snap, rep, noFile] = await tauri.core.invoke('restore_backup', { dir: r.dir });
+      applySnapshot(snap);
+      showBackupSummary(`กู้คืนสำเร็จ: เพิ่มอัลบั้ม ${rep.albumsAdded} รูปใหม่ ${rep.photosAdded} (มีอยู่แล้ว ${rep.alreadyHad}` + (noFile ? `, ไม่มีไฟล์รูป ${noFile}` : '') + ')');
+    } catch (e) {
+      if (limitHit(e)) return showBackupSummary('การกู้คืนใช้ได้เฉพาะ Premium', false);
+      showBackupSummary(String(e).includes('BAD_BACKUP') ? 'ไฟล์สำรองนี้ไม่ใช่รูปแบบที่รองรับ' : String(e), false);
+    }
+  }
+}
+
+const hasNativeBackup = () => !!(tauri && window.AndroidNative && window.AndroidNative.startBackup);
+
+async function startBackup() {
+  if (hasNativeBackup()) {
+    try {
+      const [path, n] = await tauri.core.invoke('backup_manifest');
+      showBackupProgress('กำลังเตรียมสำรอง', 0, n);
+      window.AndroidNative.startBackup(path);
+    } catch (e) { showToast(String(e)); }
+    return;
+  }
+  if (tauri) return showToast('สำรองข้อมูลใช้ได้เฉพาะในแอพบนมือถือ');
   runProgressTask('กำลังสำรองรูป', 40, 'สำรองข้อมูลครบ 40/40 รายการเรียบร้อยแล้ว');
 }
 
-function startRestoreSimulation() {
+function startRestore() {
   if (!isPremium()) return openPaywall('การกู้คืนข้อมูลสำรองใช้ได้เฉพาะ Premium');
-  if (tauri) return showToast('กู้คืนข้อมูลจะเพิ่มในขั้นถัดไป');
+  if (hasNativeBackup()) return window.AndroidNative.startRestore();
+  if (tauri) return showToast('กู้คืนข้อมูลใช้ได้เฉพาะในแอพบนมือถือ');
   runProgressTask('กำลังกู้คืนรูปใหม่', 25, 'กู้คืนสำเร็จ: เพิ่มใหม่ 6 รายการ (ข้ามรายการที่มีอยู่แล้ว 19 รายการ)');
 }
 
@@ -1735,6 +1785,23 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+// Not on Google Play: CI publishes every build as a GitHub Release; offer it when it is newer than this install.
+const RELEASES_API = 'https://api.github.com/repos/naoya19/Albumme-GPS/releases/latest';
+async function checkForUpdate() {
+  const mine = parseInt(window.AndroidNative && window.AndroidNative.appBuild && window.AndroidNative.appBuild());
+  if (!mine) return;
+  try {
+    const rel = await (await fetch(RELEASES_API, { signal: AbortSignal.timeout(6000) })).json();
+    const build = parseInt(String(rel.tag_name).replace('build-', ''));
+    const apk = (rel.assets || []).find((a) => a.name.endsWith('.apk'));
+    if (!(build > mine) || !apk) return;
+    const b = document.getElementById('update-banner');
+    b.textContent = `มีเวอร์ชันใหม่ (build ${build}) กดเพื่อดาวน์โหลดและติดตั้ง`;
+    b.style.display = 'flex';
+    b.onclick = () => window.AndroidNative.openExternalUrl(apk.browser_download_url);
+  } catch (_) {}
+}
+
 // Initialize App
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
@@ -1746,4 +1813,5 @@ document.addEventListener('DOMContentLoaded', () => {
   renderHome();
   native('load').then(() => window.drainNative());
   initPremium();
+  checkForUpdate();
 });

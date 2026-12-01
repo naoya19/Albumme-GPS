@@ -21,6 +21,7 @@ import android.util.Base64
 import android.util.Size
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
@@ -34,6 +35,8 @@ import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -73,6 +76,8 @@ class AlbummeNative(private val act: ComponentActivity) {
     }
 
     private fun launchGallery() = gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    // Backup / restore: the customer picks a folder (SAF); [onTree] does the work for the pending mode.
+    private val tree = act.registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> onTree(uri) }
     private val locationPerm = act.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchCamera() }
 
 
@@ -149,6 +154,18 @@ class AlbummeNative(private val act: ComponentActivity) {
             prefs.edit().putString("galleryAlbum", albumId).apply()
             val ids = JSONArray(idsJson)
             onGallery((0 until ids.length()).map { ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ids.getLong(it)) })
+        }
+
+        /** Backup: Rust already wrote the manifest at [manifestPath]; ask for a target folder, then copy. */
+        @JavascriptInterface fun startBackup(manifestPath: String) = act.runOnUiThread {
+            prefs.edit().putString("treeMode", "backup").putString("manifest", manifestPath).apply()
+            tree.launch(null)
+        }
+
+        /** Restore: ask for the backup folder (or the folder that holds Albummy_Backup_*), copy it for Rust. */
+        @JavascriptInterface fun startRestore() = act.runOnUiThread {
+            prefs.edit().putString("treeMode", "restore").apply()
+            tree.launch(null)
         }
 
         /** Returns finished results as a JSON array and empties the outbox. */
@@ -374,6 +391,78 @@ class AlbummeNative(private val act: ComponentActivity) {
         val o = FloatArray(2)
         if (ExifInterface(f.absolutePath).getLatLong(o)) o else null
     } catch (_: Exception) { null }
+
+    private class Doc(val id: String, val name: String, val isDir: Boolean)
+
+    private fun children(tree: Uri, parentId: String): List<Doc> {
+        val out = ArrayList<Doc>()
+        val u = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
+        act.contentResolver.query(u, cols, null, null, null)?.use { c ->
+            while (c.moveToNext()) out.add(Doc(c.getString(0), c.getString(1) ?: "", c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR))
+        }
+        return out
+    }
+
+    private fun progress(kind: String, done: Int, total: Int) = js("window.onBackupProgress && window.onBackupProgress('$kind',$done,$total)")
+
+    private fun onTree(uri: Uri?) {
+        val mode = prefs.getString("treeMode", "") ?: ""
+        if (uri == null) { deliver(JSONObject().put("kind", mode + "Done").put("cancelled", true)); return }
+        io.execute {
+            try { if (mode == "backup") doBackup(uri) else if (mode == "restore") doRestore(uri) }
+            catch (e: Exception) { deliver(JSONObject().put("kind", mode + "Done").put("error", e.message ?: "เกิดข้อผิดพลาด")) }
+        }
+    }
+
+    /** Images first, data.json last: a folder that has data.json is a complete backup. */
+    private fun doBackup(tree: Uri) {
+        val data = JSONObject(File(prefs.getString("manifest", "") ?: "").readText())
+        val photos = data.getJSONArray("photos")
+        val cr = act.contentResolver
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        val name = "Albummy_Backup_" + SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+        val dir = DocumentsContract.createDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, root), DocumentsContract.Document.MIME_TYPE_DIR, name)
+            ?: throw Exception("สร้างโฟลเดอร์สำรองไม่ได้")
+        var saved = 0; var failed = 0
+        for (i in 0 until photos.length()) {
+            val p = photos.getJSONObject(i)
+            if (p.optBoolean("hasFile")) try {
+                val ext = p.optString("backupExt", "jpg")
+                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                val dest = DocumentsContract.createDocument(cr, dir, mime, p.getString("id") + "." + ext) ?: throw Exception("create")
+                cr.openOutputStream(dest)?.use { out -> File(p.getString("path")).inputStream().use { it.copyTo(out) } } ?: throw Exception("write")
+                saved++
+            } catch (_: Exception) { failed++ }
+            if (i % 5 == 0) progress("backup", i, photos.length())
+        }
+        val json = DocumentsContract.createDocument(cr, dir, "application/json", "data.json") ?: throw Exception("เขียน data.json ไม่ได้")
+        cr.openOutputStream(json)?.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) } ?: throw Exception("เขียน data.json ไม่ได้")
+        deliver(JSONObject().put("kind", "backupDone").put("saved", saved).put("failed", failed).put("folder", name))
+    }
+
+    /** Copies the backup into a temp folder (Rust cannot read SAF); Rust merges it and deletes the folder. */
+    private fun doRestore(tree: Uri) {
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        var folder = root
+        var files = children(tree, root)
+        if (files.none { it.name == "data.json" }) {
+            val sub = files.filter { it.isDir && it.name.startsWith("Albummy_Backup_") }.maxByOrNull { it.name }
+                ?: throw Exception("ไม่พบไฟล์สำรอง (data.json) ในโฟลเดอร์ที่เลือก")
+            folder = sub.id
+            files = children(tree, folder)
+            if (files.none { it.name == "data.json" }) throw Exception("ไม่พบไฟล์สำรอง (data.json) ในโฟลเดอร์ที่เลือก")
+        }
+        pendingDir().listFiles()?.filter { it.name.startsWith("restore-") }?.forEach { it.deleteRecursively() }
+        val tmp = File(pendingDir(), "restore-${System.currentTimeMillis()}").apply { mkdirs() }
+        val list = files.filter { !it.isDir }
+        for ((i, d) in list.withIndex()) {
+            if (!copyFrom(act.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, d.id)), File(tmp, File(d.name.replace('\\', '/')).name)))
+                throw Exception("อ่านไฟล์ ${d.name} ไม่ได้")
+            if (i % 5 == 0) progress("restore", i, list.size)
+        }
+        deliver(JSONObject().put("kind", "restoreReady").put("dir", tmp.absolutePath))
+    }
 
     private fun deliver(r: JSONObject) {
         synchronized(outbox) { outbox.add(r) }
