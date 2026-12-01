@@ -62,10 +62,24 @@ pub fn qr_svg(payload: &str) -> Result<String, Error> {
 pub fn issue(seed: &[u8; 32], plan_id: &str, device: &str, now_ms: i64) -> Result<String, Error> {
     let p = plan(plan_id).ok_or(Error::BadLicense)?;
     let until = if p.days == 0 { FOREVER_MS } else { now_ms + p.days * 86_400_000 };
+    issue_until(seed, plan_id, device, until)
+}
+
+/// Like `issue` but with an explicit expiry (used to move a license to a new device).
+pub fn issue_until(seed: &[u8; 32], plan_id: &str, device: &str, until: i64) -> Result<String, Error> {
+    let p = plan(plan_id).ok_or(Error::BadLicense)?;
     let device = device.trim().to_uppercase();
     let payload = format!("albumme1|{}|{device}|{until}", p.id);
     let sig = SigningKey::from_bytes(seed).sign(payload.as_bytes());
     Ok(format!("{}.{}", B64.encode(payload), B64.encode(sig.to_bytes())))
+}
+
+/// (plan, device) written in a token, WITHOUT checking its signature: call `verify` before trusting it.
+pub fn token_parts(token: &str) -> Option<(String, String)> {
+    let token: String = token.split_whitespace().collect();
+    let text = String::from_utf8(B64.decode(token.split_once('.')?.0).ok()?).ok()?;
+    let f: Vec<&str> = text.split('|').collect();
+    (f.len() == 4).then(|| (f[1].to_string(), f[2].to_string()))
 }
 
 /// Checks signature (against any trusted key), device and expiry. Returns the expiry in ms.

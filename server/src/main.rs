@@ -1,6 +1,6 @@
 //! Slip-redeem server for the NAS. The app uploads a PromptPay slip; Thunder's API confirms it
 //! with the bank; if amount, receiver, age and uniqueness check out, we sign a license for that device.
-use albumme_core::{issue, plan, public_key, unb64, verify};
+use albumme_core::{issue, issue_until, plan, public_key, token_parts, unb64, verify};
 use axum::{extract::{DefaultBodyLimit, Multipart, State}, http::StatusCode, routing::{get, post}, Json, Router};
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
@@ -10,6 +10,7 @@ const THUNDER: &str = "https://api.thunder.in.th/v2/verify/bank"; // override wi
 const MAX_SLIP_AGE_HOURS: i64 = 24;
 const PER_DEVICE_PER_HOUR: usize = 5;
 const ALL_PER_HOUR: usize = 40;
+const TRANSFERS_PER_MONTH: usize = 2;
 
 struct Cfg {
     thunder_key: String,
@@ -119,7 +120,7 @@ async fn redeem(State(st): State<Shared>, mut mp: Multipart) -> Result<Json<Valu
             };
         }
         let code = issue(&cfg.seed, p.id, &device, now_ms()).map_err(|_| err(500, "ออกรหัสไม่สำเร็จ"))?;
-        m.redeemed.insert(trans.clone(), json!({ "device": device, "plan": p.id, "code": code, "amount": amount, "at": now_ms() }));
+        m.redeemed.insert(trans.clone(), json!({ "device": device, "plan": p.id, "code": code, "root": device, "amount": amount, "at": now_ms() }));
         (code, serde_json::to_string_pretty(&m.redeemed).unwrap_or_default())
     };
     let _ = tokio::fs::write(cfg.dir.join("redeemed.json"), saved).await; // survives restarts, so slips stay single-use
@@ -134,6 +135,54 @@ fn best_code(redeemed: &HashMap<String, Value>, device: &str, now_ms: i64, keys:
         .filter_map(|c| verify(c, device, now_ms, keys).ok().map(|until| (until, c)))
         .max_by_key(|(until, _)| *until)
         .map(|(_, c)| c.to_string())
+}
+
+/// Moves a still-valid license to a new device with the same expiry. Returns (new code, is_new).
+/// Limit: 2 moves per 30 days per original purchase, so a code cannot be passed around.
+fn transfer_code(redeemed: &mut HashMap<String, Value>, seed: &[u8; 32], new_dev: &str, old_code: &str, now_ms: i64) -> Result<String, (u16, String)> {
+    let bad = || (400u16, "รหัสเดิมไม่ถูกต้อง".to_string());
+    let (plan_id, old_dev) = token_parts(old_code).ok_or_else(bad)?;
+    let until = verify(old_code, &old_dev, now_ms, &[public_key(seed)]).map_err(|_| (422, "รหัสเดิมไม่ถูกต้องหรือหมดอายุแล้ว".to_string()))?;
+    if old_dev.eq_ignore_ascii_case(new_dev) {
+        return Err((400, "รหัสนี้เป็นของเครื่องนี้อยู่แล้ว".into()));
+    }
+    let key = format!("transfer:{}:{new_dev}:{until}", old_dev.to_uppercase());
+    if let Some(prev) = redeemed.get(&key) { // a retry gets the same code back and is not counted twice
+        return Ok(prev["code"].as_str().unwrap_or_default().to_string());
+    }
+    let clean: String = old_code.split_whitespace().collect();
+    let root = redeemed.values().find(|r| r["code"] == clean.as_str()).and_then(|r| r["root"].as_str().or(r["device"].as_str())).unwrap_or(&old_dev).to_uppercase();
+    let month_ago = now_ms - 30 * 86_400_000;
+    let used = redeemed.values().filter(|r| r["from"].is_string() && r["root"] == root.as_str() && r["at"].as_i64().unwrap_or(0) > month_ago).count();
+    if used >= TRANSFERS_PER_MONTH {
+        return Err((429, "ย้ายเครื่องได้ไม่เกิน 2 ครั้งต่อเดือน กรุณาติดต่อผู้ขาย".into()));
+    }
+    let code = issue_until(seed, &plan_id, new_dev, until).map_err(|_| (500, "ออกรหัสไม่สำเร็จ".to_string()))?;
+    redeemed.insert(key, json!({ "device": new_dev, "plan": plan_id, "code": code, "root": root, "from": old_dev, "at": now_ms }));
+    Ok(code)
+}
+
+async fn transfer(State(st): State<Shared>, mut mp: Multipart) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let (mut device, mut code) = (String::new(), String::new());
+    while let Some(f) = mp.next_field().await.map_err(|_| err(400, "ข้อมูลไม่ถูกต้อง"))? {
+        let name = f.name().unwrap_or("").to_string();
+        let v = String::from_utf8_lossy(&f.bytes().await.map_err(|_| err(400, "ข้อมูลไม่ถูกต้อง"))?).trim().to_string();
+        match name.as_str() { "device" => device = v.to_uppercase(), "code" => code = v, _ => {} }
+    }
+    if device.len() < 4 || device.len() > 40 || !device.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || code.is_empty() {
+        return Err(err(400, "ข้อมูลไม่ครบ"));
+    }
+    let (cfg, mem) = (&st.0, &st.1);
+    let (code, saved) = {
+        let mut m = mem.lock().unwrap();
+        if !rate_ok(&mut m, &device) {
+            return Err(err(429, "ลองบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่"));
+        }
+        let code = transfer_code(&mut m.redeemed, &cfg.seed, &device, &code, now_ms()).map_err(|(s, msg)| err(s, &msg))?;
+        (code, serde_json::to_string_pretty(&m.redeemed).unwrap_or_default())
+    };
+    let _ = tokio::fs::write(cfg.dir.join("redeemed.json"), saved).await;
+    Ok(Json(json!({ "code": code })))
 }
 
 /// "Restore purchase": a reinstalled app asks for the code already bought for its device.
@@ -171,6 +220,7 @@ async fn main() {
         .route("/time", get(|| async { Json(json!({ "now": now_ms() })) })) // the app's clock check
         .route("/redeem", post(redeem))
         .route("/restore", post(restore))
+        .route("/transfer", post(transfer))
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .with_state(st);
@@ -213,6 +263,25 @@ mod tests {
         assert_eq!(verify(&best, "DEV1", NOW + 1000, &keys).unwrap(), NOW + 365 * 86_400_000);
         assert!(best_code(&r, "DEV1", NOW + 400 * 86_400_000, &keys).is_none(), "expired codes are not handed out");
         assert!(best_code(&r, "DEV3", NOW, &keys).is_none());
+    }
+
+    #[test]
+    fn transfer_keeps_expiry_and_is_limited_per_purchase() {
+        let seed = [3u8; 32];
+        let keys = [public_key(&seed)];
+        let mut r = HashMap::new();
+        let old = issue(&seed, "premium_30d", "DEV1", NOW).unwrap();
+        r.insert("slip".to_string(), json!({"device": "DEV1", "plan": "premium_30d", "code": old, "root": "DEV1", "at": NOW}));
+        let c1 = transfer_code(&mut r, &seed, "DEV2", &old, NOW + 1000).unwrap();
+        assert_eq!(verify(&c1, "DEV2", NOW + 1000, &keys).unwrap(), NOW + 30 * 86_400_000, "same expiry");
+        assert_eq!(transfer_code(&mut r, &seed, "DEV2", &old, NOW + 2000).unwrap(), c1, "retry returns the same code");
+        // moving on from DEV2 still counts against the original purchase
+        transfer_code(&mut r, &seed, "DEV3", &c1, NOW + 3000).unwrap();
+        assert_eq!(transfer_code(&mut r, &seed, "DEV4", &old, NOW + 4000).unwrap_err().0, 429);
+        assert_eq!(transfer_code(&mut r, &seed, "DEV4", &old, NOW + 31 * 86_400_000).unwrap_err().0, 422, "expired code");
+        assert_eq!(transfer_code(&mut r, &seed, "DEV1", &old, NOW + 5000).unwrap_err().0, 400);
+        assert!(transfer_code(&mut r, &seed, "DEV5", "junk", NOW).is_err());
+        assert!(best_code(&r, "DEV3", NOW + 5000, &keys).is_some(), "restore finds the moved license");
     }
 
     #[test]

@@ -331,6 +331,21 @@ async function initPremium() {
   } catch (_) {}
 }
 
+// New phone: paste the old code into the box, the server re-issues it for this device (2 moves a month).
+async function transferPurchase() {
+  const code = document.getElementById('code-input').value.trim();
+  if (!code) return showToast('วางรหัสเดิมจากเครื่องเก่าในช่องก่อน');
+  const fd = new FormData();
+  fd.append('device', premium.device); fd.append('code', code);
+  try {
+    const r = await fetch(SLIP_SERVER + '/transfer', { method: 'POST', body: fd, signal: AbortSignal.timeout(15000) });
+    const j = await r.json();
+    if (!j.code) return showToast(j.error || 'ย้ายสิทธิ์ไม่สำเร็จ');
+    document.getElementById('code-input').value = j.code;
+    activateCode();
+  } catch (_) { showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง'); }
+}
+
 // Reinstalled the app? Ask the server for the code already bought for this device.
 async function restorePurchase() {
   const fd = new FormData();
@@ -369,7 +384,7 @@ function openPaywall(reason) {
     <p class="plan-help">ได้รับรหัสแล้ว? ใส่รหัสเพื่อเปิดใช้งาน</p>
     <textarea id="code-input" rows="2" placeholder="วางรหัสเปิดใช้งานที่นี่" style="width:100%"></textarea>
     <button class="btn" id="activate-btn" style="width:100%; margin-top:8px;">เปิดใช้งาน</button>
-    ${SLIP_SERVER ? '<button class="btn" id="restore-btn" style="width:100%; margin-top:8px;">กู้คืนการซื้อ (เคยซื้อแล้ว)</button>' : ''}`);
+    ${SLIP_SERVER ? '<button class="btn" id="restore-btn" style="width:100%; margin-top:8px;">กู้คืนการซื้อ (เคยซื้อแล้ว)</button><button class="btn" id="transfer-btn" style="width:100%; margin-top:8px;">ย้ายสิทธิ์จากเครื่องเก่า (วางรหัสเดิมในช่องด้านบน)</button>' : ''}`);
   if (isPremium() && tauri) tauri.core.invoke('saved_license').then(code => {
     const box = document.getElementById('my-code');
     if (!code || !box) return;
@@ -389,6 +404,8 @@ function openPaywall(reason) {
   document.getElementById('activate-btn').onclick = activateCode;
   const rb = document.getElementById('restore-btn');
   if (rb) rb.onclick = restorePurchase;
+  const tb = document.getElementById('transfer-btn');
+  if (tb) tb.onclick = transferPurchase;
 }
 
 async function showPayQr() {
