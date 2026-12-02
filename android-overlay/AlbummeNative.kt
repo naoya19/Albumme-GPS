@@ -16,6 +16,7 @@ import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Bundle
 import android.util.Base64
 import android.util.Size
@@ -157,6 +158,8 @@ class AlbummeNative(private val act: ComponentActivity) {
         }
 
         /** Backup: Rust already wrote the manifest at [manifestPath]; ask for a target folder, then copy. */
+        @JavascriptInterface fun deleteGalleryFolder(namesJson: String) { io.execute { this@AlbummeNative.deleteGalleryFolder(namesJson) } }
+
         @JavascriptInterface fun deleteGalleryCopies(namesJson: String) { io.execute { this@AlbummeNative.deleteGalleryCopies(namesJson) } }
 
         @JavascriptInterface fun startBackup(manifestPath: String) = act.runOnUiThread {
@@ -379,6 +382,27 @@ class AlbummeNative(private val act: ComponentActivity) {
             // remember which gallery copy belongs to this photo (Rust keeps the file name), so deleting it in the app removes the copy too
             val map = JSONObject(prefs.getString("galmap", "{}") ?: "{}")
             prefs.edit().putString("galmap", map.put(f.name, uri.toString()).toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    /** Deletes the whole Pictures/Albumme GPS/<names...> folder: every gallery copy under it, then the emptied directories. */
+    private fun deleteGalleryFolder(namesJson: String) {
+        if (Build.VERSION.SDK_INT < 29) return
+        try {
+            val arr = JSONArray(namesJson)
+            val parts = (0 until arr.length()).map { folderName(arr.getString(it)) }
+            if (parts.isEmpty()) return
+            val rel = "Pictures/Albumme GPS/" + parts.joinToString("/") + "/"
+            val cr = act.contentResolver
+            val ids = ArrayList<Long>()
+            cr.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.RELATIVE_PATH),
+                "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?", arrayOf("Pictures/Albumme GPS/%"), null)?.use { c ->
+                while (c.moveToNext()) if ((c.getString(1) ?: "").startsWith(rel)) ids.add(c.getLong(0))
+            }
+            for (id in ids) try { cr.delete(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id), null, null) } catch (_: Exception) {}
+            // shortcut: File.delete on shared storage may be refused by scoped storage; then an empty folder stays (best effort)
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Albumme GPS/" + parts.joinToString("/"))
+            dir.walkBottomUp().filter { it.isDirectory }.forEach { try { it.delete() } catch (_: Exception) {} }
         } catch (_: Exception) {}
     }
 

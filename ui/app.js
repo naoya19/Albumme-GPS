@@ -1069,6 +1069,14 @@ function dropGallery(photos) {
   try { if (n.length && window.AndroidNative && window.AndroidNative.deleteGalleryCopies) window.AndroidNative.deleteGalleryCopies(JSON.stringify(n)); } catch (_) {}
 }
 
+// folder names as exported: [main] or [main, sub]
+function dropGalleryFolder(id) {
+  const al = state.albums.find(x => x.id === id);
+  if (!al) return;
+  const names = al.parentId ? [(state.albums.find(x => x.id === al.parentId) || {}).name, al.name] : [al.name];
+  try { if (window.AndroidNative && window.AndroidNative.deleteGalleryFolder) window.AndroidNative.deleteGalleryFolder(JSON.stringify(names)); } catch (_) {}
+}
+
 function moveSelectedToTrashNow() {
   dropGallery(state.photos.filter(p => state.selectedPhotoIds.has(p.id)));
   state.photos.forEach(p => {
@@ -1754,6 +1762,7 @@ async function removeAlbums(ids) {
   for (const id of ids) {
     const gone = [id, ...state.albums.filter(a => a.parentId === id).map(a => a.id)];
     dropGallery(state.photos.filter(p => gone.includes(p.albumId)));
+    dropGalleryFolder(id);
     state.albums = state.albums.filter(a => !gone.includes(a.id));
     state.photos = state.photos.filter(p => !gone.includes(p.albumId));
     await native('delete_album', { id });
@@ -1820,6 +1829,7 @@ function executeDeleteAlbum(albumId) {
   const subIds = state.albums.filter(a => a.parentId === albumId).map(a => a.id);
   const allTargetIds = [albumId, ...subIds];
   dropGallery(state.photos.filter(p => allTargetIds.includes(p.albumId)));
+  dropGalleryFolder(albumId);
   state.albums = state.albums.filter(a => !allTargetIds.includes(a.id));
   state.photos = state.photos.filter(p => !allTargetIds.includes(p.albumId));
   native('delete_album', { id: albumId });
