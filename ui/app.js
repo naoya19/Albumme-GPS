@@ -486,6 +486,13 @@ function applyTheme(t) {
   const n = document.getElementById('theme-name');
   if (n) n.textContent = t === 'dark' ? 'ธีมมืด (แตะเพื่อสลับเป็นสว่าง)' : 'ธีมสว่าง (แตะเพื่อสลับเป็นมืด)';
 }
+function grantGalleryFolder() {
+  if (window.AndroidNative && window.AndroidNative.grantGalleryFolder) {
+    showToast('เลือกโฟลเดอร์ Albumme GPS ในหน้าถัดไป แล้วกด "ใช้โฟลเดอร์นี้" และ "อนุญาต"');
+    window.AndroidNative.grantGalleryFolder();
+  } else showToast('ใช้ได้เฉพาะในแอพบนมือถือ');
+}
+
 function toggleLang() {
   try { localStorage.setItem('albumme_lang', window.__lang === 'en' ? 'th' : 'en'); } catch (_) {}
   location.reload();
@@ -524,7 +531,7 @@ window.drainNative = async () => {
   if (!(window.AndroidNative && window.AndroidNative.drain)) return;
   let list = [];
   try { list = JSON.parse(window.AndroidNative.drain()); } catch (_) {}
-  for (const r of list) await (r.kind && /^(backup|restore)/.test(r.kind) ? handleBackupResult(r) : handleNativePhotos(r));
+  for (const r of list) if (r.kind === 'galDone') showToast('อนุญาตแล้ว จะลบโฟลเดอร์ว่างให้อัตโนมัติ'); else await (r.kind && /^(backup|restore)/.test(r.kind) ? handleBackupResult(r) : handleNativePhotos(r));
 };
 
 // ---- In-app gallery picker (Kotlin sends the sorted index, thumbnails load for visible tiles, originals import with GPS) ----
@@ -1070,10 +1077,14 @@ function dropGallery(photos) {
 }
 
 // folder names as exported: [main] or [main, sub]
-function dropGalleryFolder(id) {
+function galleryNames(id) {
   const al = state.albums.find(x => x.id === id);
-  if (!al) return;
-  const names = al.parentId ? [(state.albums.find(x => x.id === al.parentId) || {}).name, al.name] : [al.name];
+  return al.parentId ? [(state.albums.find(x => x.id === al.parentId) || {}).name, al.name] : [al.name];
+}
+
+function dropGalleryFolder(id) {
+  if (!state.albums.find(x => x.id === id)) return;
+  const names = galleryNames(id);
   try { if (window.AndroidNative && window.AndroidNative.deleteGalleryFolder) window.AndroidNative.deleteGalleryFolder(JSON.stringify(names)); } catch (_) {}
 }
 
@@ -1595,8 +1606,14 @@ async function handleBackupResult(r) {
   if (r.kind === 'restoreReady') {
     showBackupProgress('กำลังกู้คืน', 0, 1);
     try {
+      const had = new Set(state.photos.map(p => p.id));
       const [snap, rep, noFile, inBackup, filesFound] = await tauri.core.invoke('restore_backup', { dir: r.dir });
       applySnapshot(snap);
+      try { // gallery copies with their album folders for what the restore added
+        const add = state.photos.filter(p => !had.has(p.id) && p.path && state.albums.some(a => a.id === p.albumId))
+          .map(p => ({ path: p.path, names: galleryNames(p.albumId) }));
+        if (add.length && window.AndroidNative && window.AndroidNative.exportPhotos) window.AndroidNative.exportPhotos(JSON.stringify(add));
+      } catch (_) {}
       showBackupSummary(`กู้คืนสำเร็จ: เพิ่มอัลบั้ม ${rep.albumsAdded} รูปใหม่ ${rep.photosAdded} (มีอยู่แล้ว ${rep.alreadyHad}` + (noFile ? `, ไม่มีไฟล์รูป ${noFile}` : '') + `) • ในไฟล์สำรองมี ${inBackup} รูป พบไฟล์รูป ${filesFound} ไฟล์`);
     } catch (e) {
       if (limitHit(e)) return showBackupSummary('การกู้คืนใช้ได้เฉพาะ Premium', false);
@@ -1727,7 +1744,9 @@ function executeRenameAlbum(albumId) {
   const alb = state.albums.find(a => a.id === albumId);
   const newName = document.getElementById('rename-album-input').value.trim();
   if (!newName) return showToast('กรุณากรอกชื่ออัลบั้ม');
+  const oldNames = galleryNames(albumId);
   alb.name = newName;
+  try { if (window.AndroidNative && window.AndroidNative.renameGalleryFolder) window.AndroidNative.renameGalleryFolder(JSON.stringify(oldNames), JSON.stringify(galleryNames(albumId))); } catch (_) {}
   native('rename_album', { id: albumId, name: newName });
   closeModal();
   if (state.currentScreen === 'screen-album') renderAlbumDetail();

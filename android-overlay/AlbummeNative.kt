@@ -162,6 +162,18 @@ class AlbummeNative(private val act: ComponentActivity) {
 
         @JavascriptInterface fun deleteGalleryCopies(namesJson: String) { io.execute { this@AlbummeNative.deleteGalleryCopies(namesJson) } }
 
+        @JavascriptInterface fun renameGalleryFolder(o: String, n: String) { io.execute { this@AlbummeNative.renameGalleryFolder(o, n) } }
+
+        @JavascriptInterface fun exportPhotos(json: String) { io.execute { this@AlbummeNative.exportPhotos(json) } }
+
+        @JavascriptInterface fun galleryGranted(): Boolean = prefs.getString("galtree", null) != null
+
+        /** One-time grant for Pictures/Albumme GPS so empty album folders can be removed. */
+        @JavascriptInterface fun grantGalleryFolder() = act.runOnUiThread {
+            prefs.edit().putString("treeMode", "gal").apply()
+            tree.launch(DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Pictures/Albumme GPS"))
+        }
+
         @JavascriptInterface fun startBackup(manifestPath: String) = act.runOnUiThread {
             prefs.edit().putString("treeMode", "backup").putString("manifest", manifestPath).apply()
             tree.launch(null)
@@ -403,6 +415,65 @@ class AlbummeNative(private val act: ComponentActivity) {
             // shortcut: File.delete on shared storage may be refused by scoped storage; then an empty folder stays (best effort)
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Albumme GPS/" + parts.joinToString("/"))
             dir.walkBottomUp().filter { it.isDirectory }.forEach { try { it.delete() } catch (_: Exception) {} }
+            sweepEmptyFolders()
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Android refuses File.delete on shared storage, so empty folders are removed through the one-time folder grant
+     * (Settings > pick Pictures/Albumme GPS). Without the grant they stay (harmless; Gallery hides empty folders).
+     */
+    private fun sweepEmptyFolders() {
+        val t = prefs.getString("galtree", null)?.let { Uri.parse(it) } ?: return
+        try {
+            fun sweep(id: String, isRoot: Boolean): Boolean {
+                val kids = children(t, id)
+                var left = kids.count { !it.isDir }
+                for (d in kids.filter { it.isDir }) if (!sweep(d.id, false)) left++
+                if (left == 0 && !isRoot) {
+                    DocumentsContract.deleteDocument(act.contentResolver, DocumentsContract.buildDocumentUriUsingTree(t, id))
+                    return true
+                }
+                return left == 0
+            }
+            sweep(DocumentsContract.getTreeDocumentId(t), true)
+        } catch (_: Exception) {}
+    }
+
+    /** Moves the gallery copies to the renamed album's folder (and renames the files); same media ids, so the delete map stays valid. */
+    private fun renameGalleryFolder(oldJson: String, newJson: String) {
+        if (Build.VERSION.SDK_INT < 29) return
+        try {
+            val o = JSONArray(oldJson).let { a -> (0 until a.length()).map { folderName(a.getString(it)) } }
+            val n = JSONArray(newJson).let { a -> (0 until a.length()).map { folderName(a.getString(it)) } }
+            val root = "Pictures/Albumme GPS/"
+            val oldRel = root + o.joinToString("/") + "/"
+            val cr = act.contentResolver
+            val rows = ArrayList<Triple<Long, String, String>>()
+            cr.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.DISPLAY_NAME),
+                "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?", arrayOf("$root%"), null)?.use { c ->
+                while (c.moveToNext()) if ((c.getString(1) ?: "").startsWith(oldRel)) rows.add(Triple(c.getLong(0), c.getString(1), c.getString(2) ?: ""))
+            }
+            for ((id, rel, name) in rows) try {
+                val parts = rel.removePrefix(root).trim('/').split("/")
+                val newParts = n + parts.drop(o.size)
+                val oldBase = parts.joinToString("-")
+                val v = ContentValues().apply {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, root + newParts.joinToString("/") + "/")
+                    if (name.startsWith("$oldBase-")) put(MediaStore.Images.Media.DISPLAY_NAME, newParts.joinToString("-") + name.removePrefix(oldBase))
+                }
+                cr.update(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id), v, null, null)
+            } catch (_: Exception) {}
+            sweepEmptyFolders()
+        } catch (_: Exception) {}
+    }
+
+    /** Photos brought in by a restore get their gallery copies too: [{path, names:[main, sub?]}]. */
+    private fun exportPhotos(json: String) {
+        val a = JSONArray(json)
+        for (i in 0 until a.length()) try {
+            val o = a.getJSONObject(i)
+            exportToPictures(File(o.getString("path")), o.getJSONArray("names").toString())
         } catch (_: Exception) {}
     }
 
@@ -459,7 +530,13 @@ class AlbummeNative(private val act: ComponentActivity) {
 
     private fun onTree(uri: Uri?) {
         val mode = prefs.getString("treeMode", "") ?: ""
-        if (uri == null) { deliver(JSONObject().put("kind", mode + "Done").put("cancelled", true)); return }
+        if (uri == null) { if (mode != "gal") deliver(JSONObject().put("kind", mode + "Done").put("cancelled", true)); return }
+        if (mode == "gal") {
+            act.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            prefs.edit().putString("galtree", uri.toString()).apply()
+            io.execute { sweepEmptyFolders(); deliver(JSONObject().put("kind", "galDone")) }
+            return
+        }
         io.execute {
             try { if (mode == "backup") doBackup(uri) else if (mode == "restore") doRestore(uri) }
             catch (e: Exception) { deliver(JSONObject().put("kind", mode + "Done").put("error", e.message ?: "เกิดข้อผิดพลาด")) }
