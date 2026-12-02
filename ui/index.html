@@ -226,6 +226,7 @@
       <!-- Multi-Select Mode: Bottom Action Bar -->
       <div id="album-select-dock" class="bottom-dock" style="display:none; justify-content:space-between;">
         <button class="btn btn-secondary btn-sm" onclick="selectAllInAlbum()">ทั้งหมด</button>
+        <label class="embed-check"><input type="checkbox" class="embed-cb" onchange="setEmbed(this.checked)"> ฝังคอมเมนต์ใต้ภาพ</label>
         <div style="display:flex; gap:6px;">
           <button class="btn btn-danger-soft btn-sm" onclick="moveSelectedToTrash()">
             <span data-icon="trash_empty" data-size="18"></span> ลบ
@@ -267,6 +268,7 @@
             </span>
             <span id="comment-save-status" style="color:#5EEAD4;">บันทึกอัตโนมัติแล้ว</span>
           </div>
+          <label class="embed-check"><input type="checkbox" class="embed-cb" onchange="setEmbed(this.checked)"> ฝังคอมเมนต์ใต้ภาพ</label>
           <textarea id="viewer-comment-input" class="viewer-comment-input" rows="2" placeholder="พิมพ์บันทึกจุดตรวจงาน หมายเหตุ..." oninput="handleCommentAutoSave()"></textarea>
         </div>
 

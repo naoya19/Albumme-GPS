@@ -203,6 +203,12 @@ function albumNamePath(albumId) {
   return names;
 }
 
+// "embed comment under the photo" for shared copies; off at every app start, the originals are never changed
+function setEmbed(v) {
+  state.embedComment = !!v;
+  document.querySelectorAll('.embed-cb').forEach(c => { c.checked = state.embedComment; });
+}
+
 const AndroidBridge = {
   takePhoto: (albumId) => {
     if (nativeNotReady('takePhoto')) return showToast('ฟีเจอร์นี้จะเพิ่มในขั้นถัดไป');
@@ -233,6 +239,7 @@ const AndroidBridge = {
       : photos.map((p, i) => [`รูปที่ ${i + 1}`, generalShareMessage(p)].filter(Boolean).join('\n')).join('\n\n');
     window.AndroidNative.share(JSON.stringify({
       mode: 'send', albumName, message, paths: photos.map(p => p.path),
+      embed: !!state.embedComment, comments: photos.map(p => p.comment || ''),
       title: single ? 'แชร์รูป คอมเมนต์ และตำแหน่ง' : albumName,
     }));
   },
@@ -249,7 +256,7 @@ const AndroidBridge = {
       if (!(photo.comment || '').trim() && photo.lat == null) return showToast('รูปนี้ยังไม่มีคอมเมนต์และตำแหน่ง GPS');
       window.AndroidNative.share(JSON.stringify({ mode: 'text', albumName, message, title: 'เลือก LINE ที่ต้องการ' }));
     } else {
-      window.AndroidNative.share(JSON.stringify({ mode: 'lineImage', albumName, paths: [photo.path], title: 'เลือกรูปแบบ LINE ที่ต้องการ' }));
+      window.AndroidNative.share(JSON.stringify({ mode: 'lineImage', albumName, paths: [photo.path], embed: !!state.embedComment, comments: [photo.comment || ''], title: 'เลือกรูปแบบ LINE ที่ต้องการ' }));
     }
   },
   openGoogleMaps: (lat, lng) => {
@@ -713,6 +720,7 @@ const state = {
   multiSelectMode: false,
   homeSelectMode: false,
   subSelectMode: false,
+  embedComment: false,
   subSelected: new Set(),
   homeSelected: new Set(),
   selectedPhotoIds: new Set(),

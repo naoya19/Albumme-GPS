@@ -10,6 +10,7 @@
     'อนุญาตแล้ว จะลบโฟลเดอร์ว่างให้อัตโนมัติ': 'Allowed. Empty folders will be removed automatically',
     'ล้างโฟลเดอร์ว่างในแกลเลอรี': 'Clean up empty gallery folders',
     'อนุญาตครั้งเดียว เพื่อให้ลบ/เปลี่ยนชื่ออัลบั้มแล้วโฟลเดอร์ไม่ค้าง': 'Allow once so deleting/renaming an album leaves no empty folder',
+    'ฝังคอมเมนต์ใต้ภาพ': 'Embed comment under photo',
     'ไทย (แตะเพื่อเปลี่ยนเป็น English)': 'English (tap to switch to ไทย)', 'ภาษา / Language': 'Language',
     'กดปุ่ม "สร้างอัลบั้มใหม่" ด้านล่างเพื่อเริ่มต้นจัดเก็บรูปพร้อมพิกัด GPS': 'Tap "New album" below to start storing photos with GPS',
     '+ สร้างอัลบั้มใหม่': '+ New album', '+ ย่อย': '+ Sub-album', 'สร้างอัลบั้มใหม่': 'New album', 'สร้างอัลบั้มย่อยใหม่': 'New sub-album',

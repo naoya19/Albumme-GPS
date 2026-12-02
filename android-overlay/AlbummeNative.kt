@@ -312,9 +312,12 @@ class AlbummeNative(private val act: ComponentActivity) {
                 val src = File(paths.getString(i))
                 // Albummy v1.1.8 shared ".jpeg" files and Telegram then sent them as files, not photos
                 val ext = src.extension.ifEmpty { "jpg" }.lowercase().let { if (it == "jpg") "jpeg" else it }
-                if (mode == "lineImage") lineJpeg(src, File(dir, "${album}_LINE_${System.currentTimeMillis()}.jpg"))
+                val cm = if (o.optBoolean("embed")) o.optJSONArray("comments")?.optString(i, "")?.trim().orEmpty() else ""
+                val num = (i + 1).toString().padStart(3, '0')
+                if (cm.isNotEmpty()) embedComment(src, cm, File(dir, if (mode == "lineImage") "${album}_LINE_${System.currentTimeMillis()}.jpg" else "${album}_$num.jpeg"))
+                else if (mode == "lineImage") lineJpeg(src, File(dir, "${album}_LINE_${System.currentTimeMillis()}.jpg"))
                 // Telegram sends any URI ending ".jpg" as a compressed photo; ".jpeg" + a non-image type goes as a file.
-                else src.copyTo(File(dir, "${album}_${(i + 1).toString().padStart(3, '0')}.${if (ext == "jpg") "jpeg" else ext}"), true)
+                else src.copyTo(File(dir, "${album}_$num.${if (ext == "jpg") "jpeg" else ext}"), true)
             }
             val uris = ArrayList(files.map { FileProvider.getUriForFile(act, act.packageName + ".albummefiles", it) })
             intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
@@ -325,6 +328,33 @@ class AlbummeNative(private val act: ComponentActivity) {
         }
         val chooser = Intent.createChooser(intent, o.optString("title")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ui.post { act.startActivity(chooser) }
+    }
+
+    /** Copy of the photo with the comment drawn in a white strip under it, left-aligned (the stored original is untouched; GPS EXIF is not carried over). */
+    private fun embedComment(src: File, text: String, dest: File): File {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(src.absolutePath, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+        val raw = BitmapFactory.decodeFile(src.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: throw IllegalStateException("อ่านรูปไม่ได้")
+        // honour the EXIF rotation so the strip goes under what the person sees
+        val rot = when (ExifInterface(src.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+        val bmp = if (rot == 0f) raw else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, android.graphics.Matrix().apply { postRotate(rot) }, true)
+        val w = bmp.width
+        val pad = w / 36
+        val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK; textSize = w / 24f }
+        val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, paint, w - 2 * pad)
+            .setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL).build()
+        val out = Bitmap.createBitmap(w, bmp.height + layout.height + 2 * pad, Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(out)
+        cv.drawColor(android.graphics.Color.WHITE)
+        cv.drawBitmap(bmp, 0f, 0f, null)
+        cv.translate(pad.toFloat(), (bmp.height + pad).toFloat())
+        layout.draw(cv)
+        dest.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        if (bmp !== raw) raw.recycle(); bmp.recycle(); out.recycle()
+        return dest
     }
 
     /** JPEG for LINE. Already-JPEG files are copied untouched (no quality loss, no memory spike). */
