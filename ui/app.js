@@ -280,11 +280,25 @@ function rerender() {
   if (fn) fn();
 }
 
+// Grid tiles show a small thumbnail (made by Kotlin, photos/thumbs/<file>.jpg); until it exists the original is the fallback.
+const thumbImg = (p, extra = '') => `<img src="${p.thumb}" ${extra} alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${p.src}'" />`;
+const thumbsAsked = new Set();
+let thumbTimer = null;
+function queueThumbs() {
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(() => {
+    const todo = state.photos.map(p => p.path).filter(x => x && !thumbsAsked.has(x));
+    todo.forEach(x => thumbsAsked.add(x));
+    try { if (todo.length && window.AndroidNative && window.AndroidNative.makeThumbs) window.AndroidNative.makeThumbs(JSON.stringify(todo)); } catch (_) {}
+  }, 400);
+}
+
 function applySnapshot(snap) {
   state.albums = snap.albums;
   state.locked = new Set(snap.locked || []);
-  state.photos = snap.photos.map(p => ({ ...p, src: tauri.core.convertFileSrc(p.path) }));
+  state.photos = snap.photos.map(p => ({ ...p, src: tauri.core.convertFileSrc(p.path), thumb: tauri.core.convertFileSrc(String(p.path).replace(/([^/\\]+)$/, 'thumbs/$1.jpg')) }));
   rerender();
+  queueThumbs();
 }
 
 // Screens update optimistically, then this replaces the state with the saved truth
@@ -893,7 +907,7 @@ function renderHome() {
     const latestPhoto = albumPhotos[0];
 
     const coverHtml = latestPhoto
-      ? `<img src="${latestPhoto.src}" alt="${escapeHtml(alb.name)}" loading="lazy" />`
+      ? thumbImg(latestPhoto)
       : renderIconHtml('camera', 38);
 
     const subText = subAlbums.length > 0 ? ` • ${subAlbums.length} อัลบั้มย่อย` : '';
@@ -1000,6 +1014,7 @@ function renderAlbumDetail() {
     groups[p.dateLabel].push(p);
   });
 
+  state.tileContext = photos.map(p => p.id);
   groupedEl.innerHTML = Object.entries(groups).map(([dateStr, items]) => `
     <div class="date-group">
       <div class="date-header tabular-nums">
@@ -1024,12 +1039,12 @@ function renderPhotoTile(photo, contextList) {
 
   const clickAction = state.multiSelectMode
     ? `togglePhotoSelection('${photo.id}')`
-    : `openViewer('${photo.id}', ${JSON.stringify(contextList.map(x => x.id)).replace(/"/g, '&quot;')})`;
+    : `openViewer('${photo.id}', state.tileContext)`; // one shared id list, not a copy inside every tile (that was O(n^2) HTML)
 
   return `
     <div class="photo-tile ${isSelected ? 'selected' : ''}" onclick="${clickAction}" oncontextmenu="event.preventDefault(); longPressPhoto('${photo.id}')">
       ${checkOverlay}
-      <img src="${photo.src}" alt="" loading="lazy" />
+      ${thumbImg(photo)}
       ${gpsBadge}
     </div>
   `;
@@ -1049,9 +1064,14 @@ function toggleMultiSelect() {
 }
 
 function togglePhotoSelection(photoId) {
-  if (state.selectedPhotoIds.has(photoId)) state.selectedPhotoIds.delete(photoId);
-  else state.selectedPhotoIds.add(photoId);
-  renderAlbumDetail();
+  const on = !state.selectedPhotoIds.has(photoId);
+  if (on) state.selectedPhotoIds.add(photoId); else state.selectedPhotoIds.delete(photoId);
+  // touch only the tapped tile: rebuilding thousands of tiles on every tap was the lag
+  const tile = [...document.querySelectorAll('#album-photos-grouped .photo-tile')].find(t => t.getAttribute('onclick') === `togglePhotoSelection('${photoId}')`);
+  if (!tile) return renderAlbumDetail();
+  tile.classList.toggle('selected', on);
+  const chk = tile.querySelector('.select-check'); if (chk) chk.textContent = on ? '✓' : '';
+  document.getElementById('btn-share-selected').innerHTML = `${renderIconHtml('share', 26)} แชร์ (${state.selectedPhotoIds.size})`;
 }
 
 function selectAllInAlbum() {
@@ -1480,7 +1500,7 @@ function renderGlobalSearch() {
     const alb = state.albums.find(a => a.id === p.albumId);
     return `
       <div class="photo-tile" onclick="openViewer('${p.id}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
-        <img src="${p.src}" alt="" loading="lazy" />
+        ${thumbImg(p)}
         <div class="tile-caption-bar"><span translate="no">${escapeHtml(alb ? alb.name : '')}</span></div>
       </div>
     `;
@@ -1516,7 +1536,7 @@ function renderTrash() {
     return `
       <div class="photo-tile ${isSel ? 'selected' : ''}" onclick="toggleTrashItem('${p.id}')">
         <div class="select-check">${isSel ? '✓' : ''}</div>
-        <img src="${p.src}" alt="" loading="lazy" />
+        ${thumbImg(p)}
         <div class="tile-caption-bar">${alb ? `<span translate="no">${escapeHtml(alb.name)}</span>` : 'ไม่ทราบอัลบั้ม'}</div>
       </div>
     `;

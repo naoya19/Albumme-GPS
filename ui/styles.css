@@ -1079,3 +1079,6 @@ body { touch-action: pan-x pan-y; }
 
 .embed-check { display:flex; align-items:center; justify-content:flex-start; gap:6px; font-size:0.82rem; margin:6px 0; cursor:pointer; }
 .embed-check input { width:18px; height:18px; accent-color:#0d9488; }
+
+/* skip layout/paint of off-screen date groups in big albums */
+.date-group { content-visibility: auto; contain-intrinsic-size: auto 400px; }

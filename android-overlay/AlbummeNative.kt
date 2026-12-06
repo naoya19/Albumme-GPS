@@ -57,6 +57,7 @@ private const val TRANSPARENT_PIXEL = "data:image/gif;base64,R0lGODlhAQABAAAAACH
 class AlbummeNative(private val act: ComponentActivity) {
     private var web: WebView? = null
     private val io = Executors.newSingleThreadExecutor()
+    private val thumbIo = Executors.newSingleThreadExecutor { r -> Thread(r).apply { priority = Thread.MIN_PRIORITY } } // own queue: thousands of thumbs must not delay camera/backup work
     private val ui = Handler(Looper.getMainLooper())
     private val outbox = ArrayList<JSONObject>()
     private val prefs get() = act.getSharedPreferences("albumme_pending", Context.MODE_PRIVATE)
@@ -163,6 +164,8 @@ class AlbummeNative(private val act: ComponentActivity) {
         @JavascriptInterface fun deleteGalleryCopies(namesJson: String) { io.execute { this@AlbummeNative.deleteGalleryCopies(namesJson) } }
 
         @JavascriptInterface fun renameGalleryFolder(o: String, n: String) { io.execute { this@AlbummeNative.renameGalleryFolder(o, n) } }
+
+        @JavascriptInterface fun makeThumbs(json: String) { thumbIo.execute { this@AlbummeNative.makeThumbs(json) } }
 
         @JavascriptInterface fun exportPhotos(json: String) { io.execute { this@AlbummeNative.exportPhotos(json) } }
 
@@ -328,6 +331,30 @@ class AlbummeNative(private val act: ComponentActivity) {
         }
         val chooser = Intent.createChooser(intent, o.optString("title")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ui.post { act.startActivity(chooser) }
+    }
+
+    /** 400 px JPEG thumbnails in <photo dir>/thumbs/<file>.jpg for the grids (full-size originals made big albums lag). Existing ones are skipped. */
+    private fun makeThumbs(json: String) {
+        val a = JSONArray(json)
+        for (i in 0 until a.length()) try {
+            val src = File(a.getString(i))
+            val t = File(src.parentFile, "thumbs/${src.name}.jpg")
+            if (t.exists() || !src.exists()) continue
+            t.parentFile?.mkdirs()
+            val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(src.absolutePath, b)
+            var s = 1
+            while (minOf(b.outWidth, b.outHeight) / (s * 2) >= 400) s *= 2
+            val raw = BitmapFactory.decodeFile(src.absolutePath, BitmapFactory.Options().apply { inSampleSize = s }) ?: continue
+            val rot = when (ExifInterface(src.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+            val k = 400f / maxOf(raw.width, raw.height)
+            val m = android.graphics.Matrix().apply { if (k < 1f) postScale(k, k); postRotate(rot) }
+            val bmp = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+            val tmp = File(t.path + ".tmp") // write then rename: a half-written thumb must never be shown
+            tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            tmp.renameTo(t)
+            if (bmp !== raw) raw.recycle(); bmp.recycle()
+        } catch (_: Throwable) {}
     }
 
     /** Copy of the photo with the comment drawn in a white strip under it, left-aligned (the stored original is untouched; GPS EXIF is not carried over). */
